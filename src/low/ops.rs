@@ -402,7 +402,7 @@ impl Op {
             chunk.set_outputs(vec![name.clone()])
         };
         chunk.push(
-            Block::action(SetVar::Empty5 {
+            Block::action(SetVar::Equal {
                 params: (Item::Variable { name, scope }, code.try_into()?),
                 tags: (),
             })
@@ -532,7 +532,7 @@ impl Op {
                 let b_out = b.compile_helper(&mut n_algebra, internals, chunk)?;
                 let out_name = internals.op_var();
                 chunk.push(
-                    Block::action(SetVar::Empty4 {
+                    Block::action(SetVar::Div {
                         params: (
                             Item::Variable {
                                 name: out_name.clone(),

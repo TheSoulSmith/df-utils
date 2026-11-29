@@ -1350,14 +1350,14 @@ pub enum TagOptionsPitchYaw {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TagOptionsEmptyEmpty2 {
-    Empty,
-    Empty2,
-    Empty3,
-    Empty4,
-    Empty5,
-    Empty6,
-    Empty7,
+pub enum TagOptionsAndShiftLeft {
+    And,
+    ShiftLeft,
+    ShiftRight,
+    UnsignedShiftRight,
+    Xor,
+    Or,
+    Not,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2622,7 +2622,7 @@ pub enum SelectObj {
 }
 
 pub enum IfVar {
-    Empty {
+    LessThanOrEqual {
         params: (Item, Item),
         tags: (),
     },
@@ -2768,19 +2768,19 @@ pub enum IfVar {
         params: (Item, Vec<Item>),
         tags: (Option<TagOptionsFalseTrue>,),
     },
-    Empty2 {
+    NotEqual {
         params: (Item, Vec<Item>),
         tags: (),
     },
-    Empty3 {
+    LessThan {
         params: (Item, Item),
         tags: (),
     },
-    Empty4 {
+    Equal {
         params: (Item, Vec<Item>),
         tags: (),
     },
-    Empty5 {
+    GreaterThan {
         params: (Item, Item),
         tags: (),
     },
@@ -2788,7 +2788,7 @@ pub enum IfVar {
         params: (Item, Vec<Item>),
         tags: (Option<TagOptionsFalseTrue>,),
     },
-    Empty6 {
+    GreaterThanOrEqual {
         params: (Item, Item),
         tags: (),
     },
@@ -4397,7 +4397,7 @@ pub enum SetVar {
         params: (Item, Vec<Item>),
         tags: (),
     },
-    Empty {
+    Mod {
         params: (Item, Item, Item),
         tags: (Option<TagOptionsModuloRemainder>,),
     },
@@ -4412,11 +4412,11 @@ pub enum SetVar {
         params: (Item,),
         tags: (),
     },
-    Empty2 {
+    Add {
         params: (Item, Vec<Item>),
         tags: (),
     },
-    Empty3 {
+    Subtract {
         params: (Item, Vec<Item>),
         tags: (),
     },
@@ -4432,7 +4432,7 @@ pub enum SetVar {
         params: (Item, Option<Item>, Item),
         tags: (),
     },
-    Empty4 {
+    Div {
         params: (Item, Vec<Item>),
         tags: (Option<TagOptionsDefaultFloorResult>,),
     },
@@ -4476,7 +4476,7 @@ pub enum SetVar {
         params: (Item, Item),
         tags: (Option<TagOptionsXY>,),
     },
-    Empty5 {
+    Equal {
         params: (Item, Item),
         tags: (),
     },
@@ -4996,7 +4996,7 @@ pub enum SetVar {
         params: (),
         tags: (Option<TagOptionsTowardsDirectionTowardsOppositeDirection>,),
     },
-    Empty6 {
+    AddAssign {
         params: (Item, Option<Vec<Item>>),
         tags: (),
     },
@@ -5091,7 +5091,7 @@ pub enum SetVar {
         params: (Item, Option<Item>, Item),
         tags: (),
     },
-    Empty7 {
+    SubtractAssign {
         params: (Item, Option<Vec<Item>>),
         tags: (),
     },
@@ -5326,7 +5326,7 @@ pub enum SetVar {
     Bitwise {
         params: (Item, Item, Option<Item>),
         tags: (
-            Option<TagOptionsEmptyEmpty2>,
+            Option<TagOptionsAndShiftLeft>,
             Option<TagOptionsN64BitDefault>,
         ),
     },
@@ -9547,7 +9547,7 @@ impl super::super::typed::WireAction for SelectObj {
 impl IfVar {
     pub fn to_wire(&self) -> Value {
         match self {
-            Self::Empty { params, tags: _ } => {
+            Self::LessThanOrEqual { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.push(Some(params.1.clone()));
@@ -9993,25 +9993,25 @@ impl IfVar {
                     None,
                 )
             }
-            Self::Empty2 { params, tags: _ } => {
+            Self::NotEqual { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.extend(params.1.iter().cloned().map(Some));
                 encode_action("if_var", "!=", "!=", arguments, &[], None)
             }
-            Self::Empty3 { params, tags: _ } => {
+            Self::LessThan { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.push(Some(params.1.clone()));
                 encode_action("if_var", "<", "<", arguments, &[], None)
             }
-            Self::Empty4 { params, tags: _ } => {
+            Self::Equal { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.extend(params.1.iter().cloned().map(Some));
                 encode_action("if_var", "=", "=", arguments, &[], None)
             }
-            Self::Empty5 { params, tags: _ } => {
+            Self::GreaterThan { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.push(Some(params.1.clone()));
@@ -10034,7 +10034,7 @@ impl IfVar {
                     None,
                 )
             }
-            Self::Empty6 { params, tags: _ } => {
+            Self::GreaterThanOrEqual { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.push(Some(params.1.clone()));
@@ -10050,7 +10050,7 @@ impl IfVar {
     }
     pub fn sub_action_wire_name(&self) -> String {
         match self {
-            Self::Empty { .. } => "<=".to_owned(),
+            Self::LessThanOrEqual { .. } => "<=".to_owned(),
             Self::ItemHasEnchant { .. } => "ItemHasEnchant".to_owned(),
             Self::ItemIsBlock { .. } => "ItemIsBlock".to_owned(),
             Self::DictValueEquals { .. } => "DictValueEquals".to_owned(),
@@ -10085,12 +10085,12 @@ impl IfVar {
             Self::LocIsNear { .. } => "LocIsNear".to_owned(),
             Self::ItemIsUnbreakable { .. } => "ItemIsUnbreakable".to_owned(),
             Self::Contains { .. } => "Contains".to_owned(),
-            Self::Empty2 { .. } => "!=".to_owned(),
-            Self::Empty3 { .. } => "<".to_owned(),
-            Self::Empty4 { .. } => "=".to_owned(),
-            Self::Empty5 { .. } => ">".to_owned(),
+            Self::NotEqual { .. } => "!=".to_owned(),
+            Self::LessThan { .. } => "<".to_owned(),
+            Self::Equal { .. } => "=".to_owned(),
+            Self::GreaterThan { .. } => ">".to_owned(),
             Self::EndsWith { .. } => "EndsWith".to_owned(),
-            Self::Empty6 { .. } => ">=".to_owned(),
+            Self::GreaterThanOrEqual { .. } => ">=".to_owned(),
             Self::DictHasKey { .. } => "DictHasKey".to_owned(),
         }
     }
@@ -16078,7 +16078,7 @@ impl SetVar {
                     None,
                 )
             }
-            Self::Empty { params, tags } => {
+            Self::Mod { params, tags } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.push(Some(params.1.clone()));
@@ -16186,13 +16186,13 @@ impl SetVar {
                 arguments.push(Some(params.0.clone()));
                 encode_action("set_var", "ClearDict", "ClearDict", arguments, &[], None)
             }
-            Self::Empty2 { params, tags: _ } => {
+            Self::Add { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.extend(params.1.iter().cloned().map(Some));
                 encode_action("set_var", "+", "+", arguments, &[], None)
             }
-            Self::Empty3 { params, tags: _ } => {
+            Self::Subtract { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.extend(params.1.iter().cloned().map(Some));
@@ -16238,7 +16238,7 @@ impl SetVar {
                     None,
                 )
             }
-            Self::Empty4 { params, tags } => {
+            Self::Div { params, tags } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.extend(params.1.iter().cloned().map(Some));
@@ -16401,7 +16401,7 @@ impl SetVar {
                     None,
                 )
             }
-            Self::Empty5 { params, tags: _ } => {
+            Self::Equal { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 arguments.push(Some(params.1.clone()));
@@ -18217,7 +18217,7 @@ impl SetVar {
                     None,
                 )
             }
-            Self::Empty6 { params, tags: _ } => {
+            Self::AddAssign { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 if let Some(values) = &params.1 {
@@ -18628,7 +18628,7 @@ impl SetVar {
                 arguments.push(Some(params.2.clone()));
                 encode_action("set_var", "SetYaw", "SetYaw", arguments, &[], None)
             }
-            Self::Empty7 { params, tags: _ } => {
+            Self::SubtractAssign { params, tags: _ } => {
                 let mut arguments = Vec::new();
                 arguments.push(Some(params.0.clone()));
                 if let Some(values) = &params.1 {
@@ -19531,13 +19531,13 @@ impl SetVar {
                 arguments.push(Some(params.1.clone()));
                 arguments.push(params.2.clone());
                 let tag_option_0 = tags.0.map(|value| match value {
-                    TagOptionsEmptyEmpty2::Empty => "&",
-                    TagOptionsEmptyEmpty2::Empty2 => "<<",
-                    TagOptionsEmptyEmpty2::Empty3 => ">>",
-                    TagOptionsEmptyEmpty2::Empty4 => ">>>",
-                    TagOptionsEmptyEmpty2::Empty5 => "^",
-                    TagOptionsEmptyEmpty2::Empty6 => "|",
-                    TagOptionsEmptyEmpty2::Empty7 => "~",
+                    TagOptionsAndShiftLeft::And => "&",
+                    TagOptionsAndShiftLeft::ShiftLeft => "<<",
+                    TagOptionsAndShiftLeft::ShiftRight => ">>",
+                    TagOptionsAndShiftLeft::UnsignedShiftRight => ">>>",
+                    TagOptionsAndShiftLeft::Xor => "^",
+                    TagOptionsAndShiftLeft::Or => "|",
+                    TagOptionsAndShiftLeft::Not => "~",
                 });
                 let tag_option_1 = tags.1.map(|value| match value {
                     TagOptionsN64BitDefault::N64Bit => "64-bit",
@@ -22466,15 +22466,15 @@ impl SetVar {
             Self::SetParticleSprd { .. } => "SetParticleSprd".to_owned(),
             Self::RemoveItemAttrs { .. } => "RemoveItemAttrs".to_owned(),
             Self::AppendValue { .. } => "AppendValue".to_owned(),
-            Self::Empty { .. } => "%".to_owned(),
+            Self::Mod { .. } => "%".to_owned(),
             Self::GetItemAttribute { .. } => "GetItemAttribute".to_owned(),
             Self::ClearDict { .. } => "ClearDict".to_owned(),
-            Self::Empty2 { .. } => "+".to_owned(),
-            Self::Empty3 { .. } => "-".to_owned(),
+            Self::Add { .. } => "+".to_owned(),
+            Self::Subtract { .. } => "-".to_owned(),
             Self::GetItemName { .. } => " GetItemName ".to_owned(),
             Self::GetItemRarity { .. } => "GetItemRarity".to_owned(),
             Self::MultiplyVector { .. } => "MultiplyVector".to_owned(),
-            Self::Empty4 { .. } => "/".to_owned(),
+            Self::Div { .. } => "/".to_owned(),
             Self::DestructureList { .. } => "DestructureList".to_owned(),
             Self::DialogColumns { .. } => "DialogColumns".to_owned(),
             Self::GetSignText { .. } => "GetSignText".to_owned(),
@@ -22485,7 +22485,7 @@ impl SetVar {
             Self::SetBreakSoundAlternative2 { .. } => "SetBreakSound".to_owned(),
             Self::SetBreakSoundAlternative3 { .. } => "SetBreakSound".to_owned(),
             Self::GetVectorComp { .. } => "GetVectorComp".to_owned(),
-            Self::Empty5 { .. } => "=".to_owned(),
+            Self::Equal { .. } => "=".to_owned(),
             Self::RmText { .. } => "RmText".to_owned(),
             Self::Base64Decode { .. } => "Base64Decode".to_owned(),
             Self::AlignLoc { .. } => "AlignLoc".to_owned(),
@@ -22604,7 +22604,7 @@ impl SetVar {
             Self::SetDirectionAlternative2 { .. } => "SetDirection".to_owned(),
             Self::SetDirectionAlternative3 { .. } => "SetDirection".to_owned(),
             Self::SetDirectionAlternative4 { .. } => "SetDirection".to_owned(),
-            Self::Empty6 { .. } => "+=".to_owned(),
+            Self::AddAssign { .. } => "+=".to_owned(),
             Self::GetPotionType2 { .. } => " GetPotionType ".to_owned(),
             Self::GetItemColor { .. } => "GetItemColor".to_owned(),
             Self::SetCoord { .. } => "SetCoord".to_owned(),
@@ -22624,7 +22624,7 @@ impl SetVar {
             Self::GetItemEffects { .. } => "GetItemEffects".to_owned(),
             Self::RemoveItemAttrs2 { .. } => " RemoveItemAttrs ".to_owned(),
             Self::SetYaw { .. } => "SetYaw".to_owned(),
-            Self::Empty7 { .. } => "-=".to_owned(),
+            Self::SubtractAssign { .. } => "-=".to_owned(),
             Self::GetItemTag { .. } => "GetItemTag".to_owned(),
             Self::AppendList { .. } => "AppendList".to_owned(),
             Self::GetBookAuthor { .. } => "GetBookAuthor".to_owned(),

@@ -1223,7 +1223,7 @@ mod tests {
     fn generated_action_values_serialize_condition_sub_actions() {
         use super::catalog::actions::{IfVar, SelectObj, SelectObjPlayerscondSubAction};
 
-        let condition = IfVar::Empty {
+        let condition = IfVar::LessThanOrEqual {
             params: (Item::Number("1".into()), Item::Number("2".into())),
             tags: (),
         };

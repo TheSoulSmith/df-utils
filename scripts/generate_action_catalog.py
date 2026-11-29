@@ -25,15 +25,45 @@ PARTICLE_FIELDS = {
     "Roll": ("roll", "ParticleNumber", ("roll",), "number"),
 }
 
+SYMBOLIC_NAME_ALIASES = {
+    "%": "Mod",
+    "+": "Add",
+    "+=": "Add Assign",
+    "-": "Subtract",
+    "-=": "Subtract Assign",
+    "/": "Div",
+    "!=": "Not Equal",
+    "<": "Less Than",
+    "<=": "Less Than Or Equal",
+    "=": "Equal",
+    ">": "Greater Than",
+    ">=": "Greater Than Or Equal",
+    "&": "And",
+    "<<": "Shift Left",
+    ">>": "Shift Right",
+    ">>>": "Unsigned Shift Right",
+    "^": "Xor",
+    "|": "Or",
+    "~": "Not",
+}
+
 
 def rust_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def normalize_symbolic_name(value: str) -> str:
+    if re.search(r"[A-Za-z0-9]", value):
+        return value
+    try:
+        return SYMBOLIC_NAME_ALIASES[value.strip()]
+    except KeyError as error:
+        raise SystemExit(f"unrecognized invalid name {value!r}") from error
+
+
 def ident(value: str) -> str:
+    value = normalize_symbolic_name(value)
     words = re.sub(r"[^A-Za-z0-9]+", "_", value).strip("_")
-    if not words:
-        words = "Empty"
     if words[0].isdigit():
         words = f"N_{words}"
     return "".join(part.title() for part in words.split("_"))
@@ -99,6 +129,7 @@ def field_ident(value: str, used: set[str]) -> str:
 
 
 def variant_ident(value: str, used: set[str]) -> str:
+    value = normalize_symbolic_name(value)
     segments = re.findall(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|[0-9]+", value)
     base = "".join(segment[:1].upper() + segment[1:] for segment in segments)
     if not base:

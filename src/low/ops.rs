@@ -1,8 +1,8 @@
 use super::{
-    internals::LineInternals,
     raw::{VariableScope::Line, *},
     text_codes::{NumTextCode::*, *},
 };
+use crate::compiler_backend::internals::{GlobalInternals, LineInternals};
 
 pub enum Op {
     Raw(RawTextNum),
@@ -380,8 +380,12 @@ impl TryInto<Item> for Pass {
 }
 
 impl Op {
-    pub fn compile(self, internals: &LineInternals) -> Result<(Chunk, NumTextCode), String> {
-        let mut chunk = Chunk::new();
+    pub fn compile(
+        self,
+        internals: &LineInternals,
+        g_internals: GlobalInternals,
+    ) -> Result<(Chunk, NumTextCode), String> {
+        let mut chunk = Chunk::new(g_internals);
         let mut m_internals = internals.clone();
         let code = self.compile_helper(&mut AlgebraState::new(), &mut m_internals, &mut chunk)?;
         chunk.set_inputs(code.i);
@@ -391,10 +395,11 @@ impl Op {
     pub fn assign(
         self,
         internals: &LineInternals,
+        g_internals: GlobalInternals,
         name: String,
         scope: VariableScope,
     ) -> Result<Chunk, String> {
-        let mut chunk = Chunk::new();
+        let mut chunk = Chunk::new(g_internals);
         let mut m_internals = internals.clone();
         let code = self.compile_helper(&mut AlgebraState::new(), &mut m_internals, &mut chunk)?;
         chunk.set_inputs(code.i.clone());

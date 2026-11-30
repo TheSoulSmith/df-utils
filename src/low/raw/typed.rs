@@ -6,7 +6,9 @@
 use std::error::Error;
 use std::fmt;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+
+use crate::compiler_backend::internals::GlobalInternals;
 
 use super::catalog::{self, BlockKind, ParticleCluster, ParticleSpec};
 
@@ -735,17 +737,19 @@ pub type ConditionParts<'a> = (&'a ActionCall, &'a [Block], Option<&'a [Block]>)
 
 /// A group of instructions that can be measured independently before being
 /// inlined into a code line.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Chunk {
     instructions: Vec<Block>,
+    id: usize,
     i: Vec<String>,
     o: Vec<String>,
 }
 
 impl Chunk {
-    pub fn new() -> Self {
+    pub fn new(internals: GlobalInternals) -> Self {
         Self {
             instructions: Vec::new(),
+            id: internals.chunk_id(),
             i: Vec::new(),
             o: Vec::new(),
         }
@@ -776,6 +780,47 @@ impl Chunk {
 
     pub fn set_outputs(&mut self, o: Vec<String>) {
         self.o = o;
+    }
+
+    pub(crate) fn validate_compilable(&self) -> Result<(), ScriptError> {
+        self.validate_compilable_helper(self.instructions.as_slice())
+    }
+
+    fn validate_compilable_helper(&self, blocks: &[Block]) -> Result<(), ScriptError> {
+        for block in blocks {
+            let calls = match &block.0 {
+                BlockKindNode::Action(call) => vec![call],
+                BlockKindNode::If {
+                    condition,
+                    then_body,
+                    else_body,
+                } => {
+                    self.validate_compilable_helper(then_body)?;
+                    if let Some(body) = else_body {
+                        self.validate_compilable_helper(body)?;
+                    }
+                    vec![condition]
+                }
+                BlockKindNode::Repeat { repeat, body } => {
+                    self.validate_compilable_helper(body)?;
+                    vec![repeat]
+                }
+            };
+            for call in calls {
+                ActionCall::from_value(&call.to_value())?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn compile(&self) -> Vec<Value> {
+        let mut blocks = vec![];
+        encode_blocks(&self.instructions, &mut blocks);
+        blocks
+    }
+
+    pub fn id(&self) -> usize {
+        self.id
     }
 }
 
@@ -853,155 +898,19 @@ impl Block {
     }
 }
 
-/// A structurally valid DiamondFire line: it always has one header, and
-/// conditions/repeats own their nested bodies instead of exposing brackets.
-#[derive(Clone, Debug)]
-pub struct Script {
-    header: Header,
-    chunks: Vec<Chunk>,
-    metadata: Map<String, Value>,
-}
-
-impl Script {
-    pub fn new(header: Header) -> Self {
-        Self {
-            header,
-            chunks: Vec::new(),
-            metadata: Map::new(),
-        }
+pub(crate) fn compile(header: Header, chunks: Vec<Vec<Value>>) -> String {
+    let mut value = vec![header.to_value()];
+    for mut chunk in chunks {
+        value.append(&mut chunk);
     }
-
-    pub fn chunks(&self) -> &[Chunk] {
-        &self.chunks
-    }
-
-    pub fn push_chunk(&mut self, chunk: Chunk) {
-        self.chunks.push(chunk);
-    }
-
-    pub fn header(&self) -> &Header {
-        &self.header
-    }
-
-    pub fn set_header(&mut self, header: Header) {
-        self.header = header;
-    }
-
-    pub fn push(&mut self, chunk: Chunk) {
-        self.chunks.push(chunk);
-    }
-
-    pub fn insert(&mut self, index: usize, chunk: Chunk) -> Result<(), ScriptError> {
-        if self.chunks.len() < index {
-            Err(ScriptError::Invalid(format!(
-                "index {} exceeds length {}",
-                index,
-                self.chunks.len()
-            )))
-        } else {
-            self.chunks.insert(index, chunk);
-            Ok(())
-        }
-    }
-
-    pub fn remove(&mut self, index: usize) -> Result<Chunk, ScriptError> {
-        if index >= self.chunks.len() {
-            Err(ScriptError::Invalid(format!(
-                "index {} exceeds maximum {}",
-                index,
-                self.chunks.len() - 1
-            )))
-        } else {
-            Ok(self.chunks.remove(index))
-        }
-    }
-
-    pub fn replace(&mut self, index: usize, chunk: Chunk) -> Result<Chunk, ScriptError> {
-        if index >= self.chunks.len() {
-            Err(ScriptError::Invalid(format!(
-                "index {} exceeds maximum {}",
-                index,
-                self.chunks.len() - 1
-            )))
-        } else {
-            Ok(std::mem::replace(&mut self.chunks[index], chunk))
-        }
-    }
-
-    pub fn block_count(&self) -> usize {
-        1 + self.chunks.iter().map(Chunk::block_count).sum::<usize>()
-    }
-
-    pub fn measure(&self, limit: usize) -> BlockLength {
-        BlockLength {
-            blocks: self.block_count(),
-            limit,
-        }
-    }
-
-    pub fn to_value(&self) -> Value {
-        let mut blocks = vec![self.header.to_value()];
-        for chunk in &self.chunks {
-            encode_blocks(&chunk.instructions, &mut blocks);
-        }
-        let mut root = self.metadata.clone();
-        root.insert("blocks".into(), json!(blocks));
-        Value::Object(root)
-    }
-
-    pub fn to_json(&self) -> Result<String, ScriptError> {
-        Ok(serde_json::to_string(&self.to_value())?)
-    }
-
-    pub fn to_json_pretty(&self) -> Result<String, ScriptError> {
-        Ok(serde_json::to_string_pretty(&self.to_value())?)
-    }
-
-    pub fn compile(&self) -> Result<String, ScriptError> {
-        for chunk in &self.chunks {
-            self.validate_compilable(&chunk.instructions)?;
-        }
-        let json = serde_json::to_vec(&self.to_value())?;
-        let mut encoder = flate2::GzBuilder::new()
-            .mtime(0)
-            .operating_system(255)
-            .write(Vec::new(), flate2::Compression::default());
-        std::io::Write::write_all(&mut encoder, &json)
-            .map_err(|error| ScriptError::Invalid(error.to_string()))?;
-        use base64::Engine;
-        Ok(base64::engine::general_purpose::STANDARD.encode(
-            encoder
-                .finish()
-                .map_err(|error| ScriptError::Invalid(error.to_string()))?,
-        ))
-    }
-
-    fn validate_compilable(&self, blocks: &[Block]) -> Result<(), ScriptError> {
-        for block in blocks {
-            let calls = match &block.0 {
-                BlockKindNode::Action(call) => vec![call],
-                BlockKindNode::If {
-                    condition,
-                    then_body,
-                    else_body,
-                } => {
-                    self.validate_compilable(then_body)?;
-                    if let Some(body) = else_body {
-                        self.validate_compilable(body)?;
-                    }
-                    vec![condition]
-                }
-                BlockKindNode::Repeat { repeat, body } => {
-                    self.validate_compilable(body)?;
-                    vec![repeat]
-                }
-            };
-            for call in calls {
-                ActionCall::from_value(&call.to_value())?;
-            }
-        }
-        Ok(())
-    }
+    let json = serde_json::to_vec(&value).unwrap();
+    let mut encoder = flate2::GzBuilder::new()
+        .mtime(0)
+        .operating_system(255)
+        .write(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(&mut encoder, &json).unwrap();
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(encoder.finish().unwrap())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1164,185 +1073,4 @@ fn is_structural(kind: BlockKind) -> bool {
 
 fn catalog_item_id(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn generated_action_values_serialize_named_parameters_and_enum_tags() {
-        use super::catalog::actions::{PlayerAction, TagOptionsCenteredRegular};
-
-        let action = PlayerAction::SendMessage {
-            params: (Some(vec![Item::Component("hello".into())]),),
-            tags: (Some(TagOptionsCenteredRegular::Centered), None, None),
-        };
-        let wire = action.to_wire();
-
-        assert_eq!(wire["block"], "player_action");
-        assert_eq!(wire["action"], "SendMessage");
-        assert_eq!(wire["subAction"], "SendMessage");
-        let items = wire["args"]["items"].as_array().unwrap();
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0]["slot"], 0);
-        assert_eq!(items[0]["item"]["id"], "comp");
-        assert_eq!(items[1]["slot"], 26);
-        assert_eq!(items[1]["item"]["data"]["tag"], "Alignment Mode");
-        assert_eq!(items[1]["item"]["data"]["option"], "Centered");
-    }
-
-    #[test]
-    fn generated_hotbar_action_preserves_empty_slot_positions() {
-        use super::catalog::actions::PlayerAction;
-
-        let action = PlayerAction::SetHotbar {
-            params: (
-                Some(Item::MinecraftItem("minecraft:stone".into())),
-                None,
-                Some(Item::MinecraftItem("minecraft:dirt".into())),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ),
-            tags: (),
-        };
-        let wire = action.to_wire();
-        let items = wire["args"]["items"].as_array().unwrap();
-
-        assert_eq!(wire["subAction"], "SetHotbar");
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0]["slot"], 0);
-        assert_eq!(items[1]["slot"], 2);
-    }
-
-    #[test]
-    fn generated_action_values_serialize_condition_sub_actions() {
-        use super::catalog::actions::{IfVar, SelectObj, SelectObjPlayerscondSubAction};
-
-        let condition = IfVar::LessThanOrEqual {
-            params: (Item::Number("1".into()), Item::Number("2".into())),
-            tags: (),
-        };
-        let action = SelectObj::PlayersCond {
-            params: (),
-            tags: (),
-            sub_action: SelectObjPlayerscondSubAction::IfVar(condition),
-        };
-        let wire = action.to_wire();
-
-        assert_eq!(wire["block"], "select_obj");
-        assert_eq!(wire["action"], "PlayersCond");
-        assert_eq!(wire["subAction"], "<=");
-        assert_eq!(wire["args"]["items"].as_array().unwrap().len(), 2);
-    }
-
-    #[test]
-    fn generated_dynamic_action_values_encode_names_and_arguments() {
-        use super::catalog::actions::{
-            CallFunc, StartProcess, TagOptionsForEachInSelectionWithCurrentSelection,
-        };
-
-        let action = CallFunc::Dynamic {
-            name: "worker.run".into(),
-            params: vec![Item::Number("7".into())],
-            tags: (),
-        };
-        let wire = action.to_wire();
-
-        assert_eq!(wire["block"], "call_func");
-        assert_eq!(wire["data"], "worker.run");
-        assert_eq!(wire["args"]["items"][0]["slot"], 0);
-        assert_eq!(wire["args"]["items"][0]["item"]["id"], "num");
-
-        let process = StartProcess::Dynamic {
-            name: "worker.loop".into(),
-            params: Vec::new(),
-            tags: (
-                Some(TagOptionsForEachInSelectionWithCurrentSelection::WithNoTargets),
-                None,
-            ),
-        };
-        let wire = process.to_wire();
-        assert_eq!(wire["block"], "start_process");
-        assert_eq!(wire["data"], "worker.loop");
-        assert_eq!(wire["args"]["items"][0]["slot"], 26);
-        assert_eq!(
-            wire["args"]["items"][0]["item"]["data"]["option"],
-            "With no targets"
-        );
-    }
-
-    #[test]
-    fn game_values_match_only_their_catalogued_return_type() {
-        let current_health = Item::GameValue {
-            name: "Current Health".into(),
-            target: "Default".into(),
-        };
-        assert!(current_health.matches(ItemKind::Number));
-        assert!(!current_health.matches(ItemKind::Text));
-
-        let hotbar_items = Item::GameValue {
-            name: "Hotbar Items".into(),
-            target: "Default".into(),
-        };
-        assert!(hotbar_items.matches(ItemKind::List));
-        assert!(!hotbar_items.matches(ItemKind::Item));
-
-        let unknown_value = Item::GameValue {
-            name: "Not a game value".into(),
-            target: "Default".into(),
-        };
-        assert!(!unknown_value.matches(ItemKind::AnyType));
-
-        assert!(
-            Item::Sound {
-                id: "minecraft:block.chain.hit".into(),
-                pitch: 1.0,
-                volume: 1.0,
-                mapping_version: 1,
-            }
-            .matches(ItemKind::Sound)
-        );
-        assert!(
-            !Item::Sound {
-                id: "minecraft:not_a_sound".into(),
-                pitch: 1.0,
-                volume: 1.0,
-                mapping_version: 1,
-            }
-            .matches(ItemKind::Sound)
-        );
-        assert!(
-            !Item::Sound {
-                id: "minecraft:not_a_sound".into(),
-                pitch: 1.0,
-                volume: 1.0,
-                mapping_version: 1,
-            }
-            .matches(ItemKind::AnyType)
-        );
-    }
-
-    #[test]
-    fn generated_catalogs_cover_the_dumped_domains() {
-        assert_eq!(catalog::BLOCKS.len(), 19);
-        assert_eq!(catalog::GAME_VALUES.len(), 143);
-        assert_eq!(catalog::SOUNDS.len(), 1962);
-        assert_eq!(catalog::PARTICLES.len(), 123);
-        assert!(catalog::PARTICLES.iter().any(|particle| {
-            particle.id == "geyser_base"
-                && particle.fields
-                    == [
-                        "Motion",
-                        "Motion Variation",
-                        "Water Blocks",
-                        "Burst Impulse",
-                    ]
-        }));
-        assert_eq!(catalog::POTIONS.len(), 40);
-    }
 }

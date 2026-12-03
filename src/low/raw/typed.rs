@@ -3,8 +3,8 @@
 //! enums and nested control-flow nodes. Each generated action enum owns its
 //! parameters, tag options, and wire serialization.
 
-use std::error::Error;
 use std::fmt;
+use std::{collections::BTreeMap, error::Error};
 
 use serde_json::{Value, json};
 
@@ -435,13 +435,14 @@ enum HeaderKind {
     Function {
         name: String,
         hidden: bool,
-        hint: bool,
         parameters: Vec<(usize, FunctionParameter)>,
         extra_items: Vec<(usize, Item)>,
     },
     Process {
         name: String,
         hidden: bool,
+        parameters: Vec<(usize, FunctionParameter)>,
+        extra_items: Vec<(usize, Item)>,
     },
 }
 
@@ -461,25 +462,27 @@ pub enum ParameterType {
     Variable,
     List,
     Dictionary,
+    Invalid,
 }
 
 impl ParameterType {
-    fn as_wire(self) -> &'static str {
+    fn as_wire(self) -> Result<&'static str, ()> {
         match self {
-            Self::Text => "txt",
-            Self::Component => "comp",
-            Self::Number => "num",
-            Self::Location => "loc",
-            Self::Vector => "vec",
-            Self::Sound => "snd",
-            Self::Particle => "part",
-            Self::Potion => "pot",
-            Self::Item => "item",
-            Self::Dialog => "dialog",
-            Self::Any => "any",
-            Self::Variable => "var",
-            Self::List => "list",
-            Self::Dictionary => "dict",
+            Self::Text => Ok("txt"),
+            Self::Component => Ok("comp"),
+            Self::Number => Ok("num"),
+            Self::Location => Ok("loc"),
+            Self::Vector => Ok("vec"),
+            Self::Sound => Ok("snd"),
+            Self::Particle => Ok("part"),
+            Self::Potion => Ok("pot"),
+            Self::Item => Ok("item"),
+            Self::Dialog => Ok("dialog"),
+            Self::Any => Ok("any"),
+            Self::Variable => Ok("var"),
+            Self::List => Ok("list"),
+            Self::Dictionary => Ok("dict"),
+            Self::Invalid => Err(()),
         }
     }
 
@@ -501,7 +504,8 @@ impl ParameterType {
             Self::Variable => ItemKind::Variable,
             Self::List => ItemKind::List,
             Self::Dictionary => ItemKind::Dict,
-            Self::Dialog => return false,
+            Self::Dialog => ItemKind::Dialog,
+            Self::Invalid => return false,
         })
     }
 }
@@ -552,6 +556,15 @@ impl FunctionParameter {
     }
 }
 
+impl Into<Item> for FunctionParameter {
+    fn into(self) -> Item {
+        Item::Variable {
+            name: self.name,
+            scope: VariableScope::Line,
+        }
+    }
+}
+
 impl Header {
     pub fn event(action: impl WireAction) -> Result<Self, ScriptError> {
         let action = ActionCall::from_action(action)?;
@@ -576,7 +589,6 @@ impl Header {
         Ok(Self(HeaderKind::Function {
             name,
             hidden,
-            hint: true,
             parameters: Vec::new(),
             extra_items: Vec::new(),
         }))
@@ -588,7 +600,7 @@ impl Header {
         parameters: Vec<FunctionParameter>,
     ) -> Result<Self, ScriptError> {
         let parameters = parameters.into_iter().enumerate().collect();
-        Self::function_from_parts(name.into(), hidden, true, parameters, Vec::new())
+        Self::function_from_parts(name.into(), hidden, parameters, Vec::new())
     }
 
     pub fn function_with_items(
@@ -620,13 +632,12 @@ impl Header {
             slotted.push((next_slot, parameter));
             next_slot += 1;
         }
-        Self::function_from_parts(name.into(), hidden, true, slotted, extra_items)
+        Self::function_from_parts(name.into(), hidden, slotted, extra_items)
     }
 
     fn function_from_parts(
         name: String,
         hidden: bool,
-        hint: bool,
         parameters: SlottedParameters,
         extra_items: SlottedItems,
     ) -> Result<Self, ScriptError> {
@@ -685,32 +696,185 @@ impl Header {
         Ok(Self(HeaderKind::Function {
             name,
             hidden,
-            hint,
             parameters,
             extra_items,
         }))
     }
 
-    pub fn process(name: impl Into<String>, hidden: bool) -> Result<Self, ScriptError> {
-        let name = name.into();
-        if name.is_empty() {
-            return Err(ScriptError::Invalid("process names cannot be empty".into()));
+    fn process_from_parts(
+        name: String,
+        hidden: bool,
+        parameters: SlottedParameters,
+        extra_items: SlottedItems,
+    ) -> Result<Self, ScriptError> {
+        if parameters.len() + extra_items.len() > 25 {
+            return Err(ScriptError::Invalid(
+                "function headers have 25 chest slots before their hint and tag".into(),
+            ));
         }
-        Ok(Self(HeaderKind::Process { name, hidden }))
+        let mut names = std::collections::HashSet::new();
+        let mut occupied = std::collections::HashSet::new();
+        for (slot, parameter) in &parameters {
+            if *slot >= 25 || !occupied.insert(*slot) {
+                return Err(ScriptError::Invalid(
+                    "function parameter slots must be unique and below 25".into(),
+                ));
+            }
+            if parameter.name.is_empty() || !names.insert(&parameter.name) {
+                return Err(ScriptError::Invalid(
+                    "function parameter names must be non-empty and unique".into(),
+                ));
+            }
+            if parameter.parameter_type == ParameterType::Variable
+                && (parameter.plural || parameter.optional)
+            {
+                return Err(ScriptError::Invalid(
+                    "variable parameters cannot be plural or optional".into(),
+                ));
+            }
+            if !parameter.optional && parameter.default_value.is_some() {
+                return Err(ScriptError::Invalid(
+                    "only optional parameters can have a default value".into(),
+                ));
+            }
+            if parameter
+                .default_value
+                .as_ref()
+                .is_some_and(|item| !parameter.parameter_type.accepts(item))
+            {
+                return Err(ScriptError::Invalid(
+                    "function parameter default does not match its declared type".into(),
+                ));
+            }
+        }
+        for (slot, _) in &extra_items {
+            if *slot >= 25 || !occupied.insert(*slot) {
+                return Err(ScriptError::Invalid(
+                    "function metadata overlaps a parameter or reserved header slot".into(),
+                ));
+            }
+        }
+        if name.is_empty() {
+            return Err(ScriptError::Invalid(
+                "function names cannot be empty".into(),
+            ));
+        }
+        Ok(Self(HeaderKind::Process {
+            name,
+            hidden,
+            parameters,
+            extra_items,
+        }))
     }
 
-    fn to_value(&self) -> Value {
+    pub fn process_with_parameters(
+        name: impl Into<String>,
+        hidden: bool,
+        parameters: Vec<FunctionParameter>,
+    ) -> Result<Self, ScriptError> {
+        let parameters = parameters.into_iter().enumerate().collect();
+        Self::process_from_parts(name.into(), hidden, parameters, Vec::new())
+    }
+
+    pub fn process_with_items(
+        name: impl Into<String>,
+        hidden: bool,
+        parameters: Vec<FunctionParameter>,
+        extra_items: Vec<(usize, Item)>,
+    ) -> Result<Self, ScriptError> {
+        let mut occupied = std::collections::HashSet::new();
+        for (slot, _) in &extra_items {
+            if *slot >= 25 || !occupied.insert(*slot) {
+                return Err(ScriptError::Invalid(
+                    "process metadata item slots must be unique and below 25".into(),
+                ));
+            }
+        }
+        let mut slotted = Vec::new();
+        let mut next_slot = 0;
+        for parameter in parameters {
+            while occupied.contains(&next_slot) {
+                next_slot += 1;
+            }
+            if next_slot >= 25 {
+                return Err(ScriptError::Invalid(
+                    "process parameters and metadata exceed the 25 available slots".into(),
+                ));
+            }
+            occupied.insert(next_slot);
+            slotted.push((next_slot, parameter));
+            next_slot += 1;
+        }
+        Self::process_from_parts(name.into(), hidden, slotted, extra_items)
+    }
+
+    fn to_value(&self) -> Result<Value, ()> {
         match &self.0 {
-            HeaderKind::Event(call) => call.to_value(),
+            HeaderKind::Event(call) => Ok(call.to_value()),
             HeaderKind::Function {
                 name,
                 hidden,
-                hint,
                 parameters,
                 extra_items,
-            } => dynamic_header("func", name, *hidden, *hint, parameters, extra_items),
-            HeaderKind::Process { name, hidden } => {
-                dynamic_header("process", name, *hidden, false, &[], &[])
+            } => dynamic_header("func", name, *hidden, parameters, extra_items),
+            HeaderKind::Process {
+                name,
+                hidden,
+                parameters,
+                extra_items,
+            } => dynamic_header("func", name, *hidden, parameters, extra_items),
+        }
+    }
+
+    pub fn get_inputs(&self) -> Vec<String> {
+        match &self.0 {
+            HeaderKind::Event(_) => Vec::new(),
+            HeaderKind::Function {
+                name: _,
+                hidden: _,
+                parameters,
+                extra_items: _,
+            }
+            | HeaderKind::Process {
+                name: _,
+                hidden: _,
+                parameters,
+                extra_items: _,
+            } => {
+                let mut inputs = Vec::new();
+                for (_, param) in parameters {
+                    inputs.push(param.name.clone());
+                }
+                inputs
+            }
+        }
+    }
+
+    pub fn get_outputs(&self) -> Vec<String> {
+        match &self.0 {
+            HeaderKind::Event(_) => Vec::new(),
+            HeaderKind::Function {
+                name: _,
+                hidden: _,
+                parameters,
+                extra_items: _,
+            }
+            | HeaderKind::Process {
+                name: _,
+                hidden: _,
+                parameters,
+                extra_items: _,
+            } => {
+                let mut outputs = Vec::new();
+                for (_, param) in parameters {
+                    match param.parameter_type {
+                        ParameterType::Variable => {
+                            outputs.push(param.name.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                outputs
             }
         }
     }
@@ -741,17 +905,16 @@ pub type ConditionParts<'a> = (&'a ActionCall, &'a [Block], Option<&'a [Block]>)
 pub struct Chunk {
     instructions: Vec<Block>,
     id: usize,
-    i: Vec<String>,
-    o: Vec<String>,
+    // No scope because this only needs to track line variables.
+    pub io: BTreeMap<String, ParameterType>,
 }
 
 impl Chunk {
-    pub fn new(internals: GlobalInternals) -> Self {
+    pub fn new(internals: &GlobalInternals) -> Self {
         Self {
             instructions: Vec::new(),
             id: internals.chunk_id(),
-            i: Vec::new(),
-            o: Vec::new(),
+            io: BTreeMap::new(),
         }
     }
 
@@ -772,14 +935,6 @@ impl Chunk {
             blocks: self.block_count(),
             limit,
         }
-    }
-
-    pub fn set_inputs(&mut self, i: Vec<String>) {
-        self.i = i;
-    }
-
-    pub fn set_outputs(&mut self, o: Vec<String>) {
-        self.o = o;
     }
 
     pub(crate) fn validate_compilable(&self) -> Result<(), ScriptError> {
@@ -899,7 +1054,7 @@ impl Block {
 }
 
 pub(crate) fn compile(header: Header, chunks: Vec<Vec<Value>>) -> String {
-    let mut value = vec![header.to_value()];
+    let mut value = vec![header.to_value().unwrap()];
     for mut chunk in chunks {
         value.append(&mut chunk);
     }
@@ -933,10 +1088,9 @@ fn dynamic_header(
     block: &str,
     name: &str,
     hidden: bool,
-    hint: bool,
     parameters: &[(usize, FunctionParameter)],
     extra_items: &[(usize, Item)],
-) -> Value {
+) -> Result<Value, ()> {
     let is_function = block == "func";
     let owner = if is_function { "func" } else { "process" };
     let mut items = Vec::new();
@@ -944,7 +1098,7 @@ fn dynamic_header(
         for (slot, parameter) in parameters {
             let mut data = serde_json::Map::new();
             data.insert("name".into(), json!(parameter.name));
-            data.insert("type".into(), json!(parameter.parameter_type.as_wire()));
+            data.insert("type".into(), json!(parameter.parameter_type.as_wire()?));
             data.insert("plural".into(), json!(parameter.plural));
             data.insert("optional".into(), json!(parameter.optional));
             if let Some(description) = &parameter.description {
@@ -966,12 +1120,10 @@ fn dynamic_header(
                 .iter()
                 .map(|(slot, item)| json!({"item": item.to_value(), "slot": slot})),
         );
-        if hint {
-            items.push(json!({
-                "item": {"version": 0, "id": "hint", "data": {"id": "function"}},
-                "slot": 25
-            }));
-        }
+        items.push(json!({
+            "item": {"version": 0, "id": "hint", "data": {"id": "function"}},
+            "slot": 25
+        }));
     }
     items.push(json!({
         "item": {
@@ -987,12 +1139,12 @@ fn dynamic_header(
         "slot": 26
     }));
     items.sort_by_key(|item| item.get("slot").and_then(Value::as_u64).unwrap_or(0));
-    json!({
+    Ok(json!({
         "id": "block",
         "block": block,
         "data": name,
         "args": {"items": items}
-    })
+    }))
 }
 
 fn encode_blocks(blocks: &[Block], output: &mut Vec<Value>) {

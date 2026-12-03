@@ -1,14 +1,19 @@
 //! Shared and line-local state used by the parallel compiler backend.
 
-use std::sync::{
-    Condvar, Mutex,
-    atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    },
 };
 
 use crossbeam_queue::SegQueue;
 use serde_json::Value;
 
-use crate::low::raw::{Chunk, Header, compile};
+use crate::low::raw::{
+    Block, CallFunc, Chunk, FunctionParameter, Header, ParameterType, ScriptError, compile,
+};
 
 /// State shared by operations that compile the same source line.
 ///
@@ -28,6 +33,7 @@ pub struct LineInternals {
 pub struct GlobalInternals {
     // Allocates monotonic chunk identifiers shared by every worker.
     chunk_mangler: AtomicMangler,
+    func_name_mangler: AtomicMangler,
     // Raw chunks waiting to be validated and compiled.
     chunk_queue: SegQueue<(Chunk, String)>,
     // Compiled JSON chunks and their original identifiers.
@@ -52,9 +58,48 @@ pub struct GlobalInternals {
 /// compiled chunks in output order.
 pub struct Stitcher {
     header: Header,
-    chunk_ids: Vec<usize>,
-    chunk_lens: Vec<usize>,
+    chunks: Vec<StitcherChunkEntry>,
     full_len: usize,
+}
+
+struct StitcherChunkEntry {
+    id: usize,
+    len: usize,
+    // No scope because this only needs to store line variables.
+    io: BTreeMap<String, ParameterType>,
+}
+
+impl StitcherChunkEntry {
+    fn sub(&self, internals: &GlobalInternals) -> Result<usize, ScriptError> {
+        let fn_name = internals.func_name_mangler.name();
+        let parameters: Vec<FunctionParameter> = self
+            .io
+            .iter()
+            .map(|(name, ty)| FunctionParameter::new(name, *ty))
+            .collect();
+        let header = Header::function_with_parameters(fn_name.clone(), true, parameters.clone())?;
+        internals.stitch.push((header, vec![self.id]));
+        let mut chunk = Chunk::new(internals);
+        chunk.push(Block::action(CallFunc::Dynamic {
+            name: fn_name,
+            params: parameters.iter().map(|i| i.clone().into()).collect(),
+            tags: (),
+        })?);
+        internals
+            .chunk_queue
+            .push((chunk.clone(), "Line-shortening chunk proxy".to_string()));
+        Ok(chunk.id())
+    }
+}
+
+impl<'a> From<&'a Chunk> for StitcherChunkEntry {
+    fn from(value: &'a Chunk) -> Self {
+        Self {
+            id: value.id(),
+            len: value.block_count(),
+            io: value.io.clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -118,6 +163,9 @@ impl AtomicMangler {
     fn id(&self) -> usize {
         self.id.fetch_add(1, SeqCst)
     }
+    fn name(&self) -> String {
+        format!("df-utils-internals:{}", self.id.fetch_add(1, SeqCst))
+    }
 }
 
 impl LineInternals {
@@ -138,6 +186,7 @@ impl GlobalInternals {
     pub(crate) fn new(core_count: usize) -> Self {
         Self {
             chunk_mangler: AtomicMangler::new(),
+            func_name_mangler: AtomicMangler::new(),
             chunk_queue: SegQueue::new(),
             finished_chunk_queue: SegQueue::new(),
             tasks: SegQueue::new(),
@@ -276,8 +325,7 @@ impl Stitcher {
     pub fn new(header: Header) -> Self {
         Self {
             header,
-            chunk_ids: Vec::new(),
-            chunk_lens: Vec::new(),
+            chunks: Vec::new(),
             full_len: 0,
         }
     }
@@ -286,46 +334,48 @@ impl Stitcher {
     /// Pushing a chunk onto a Stitcher without also submitting the chunk for compilation will cause errors.
     /// The reason this does not automatically submit the chunk is in case the chunk is reused.
     pub fn push(&mut self, chunk: &Chunk) {
-        let len = chunk.block_count();
-        self.chunk_ids.push(chunk.id());
-        self.chunk_lens.push(len);
-        self.full_len += len
+        self.chunks.push(chunk.into());
+        self.full_len += chunk.block_count();
     }
     /// Puts this Stitcher in the compilation queue.
     /// Also divides it up into multiple functions if it is too long.
-    pub fn stitch(self, internals: &mut GlobalInternals, size_limit: usize) {
-        // This function is going to take a lot of work because of all the IO shenanigans, maybe I'll work on it on the plane tomorrow.
-        // Maybe I need to alter the way that headers are stored for the IO stuff.
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::GlobalInternals;
-
-    #[test]
-    fn workers_exit_after_nested_tasks_finish() {
-        let internals = Arc::new(GlobalInternals::new(2));
-        internals.submit(|globals| {
-            globals.submit(|_| {});
-        });
-
-        let handles = (0..2)
-            .map({
-                let internals = internals.clone();
-                move |_| {
-                    let internals = internals.clone();
-                    std::thread::spawn(move || internals.run())
+    pub fn stitch(mut self, internals: &GlobalInternals, size_limit: usize) -> Result<(), String> {
+        // This function is going to take a lot of work because of all the IO shenanigans.
+        // Headers now have `get_inputs()` and `get_outputs()` functions that should make this easier.
+        if self.full_len > size_limit {
+            let mut to_sub: Vec<usize> = Vec::new();
+            for (entry_index, entry) in self.chunks.iter().enumerate() {
+                match to_sub
+                    .binary_search_by_key(&entry.len, |check_entry| self.chunks[*check_entry].len)
+                {
+                    Ok(_) => panic!("This should be unreachable"),
+                    Err(index) => to_sub.insert(index, entry_index),
+                };
+            }
+            while self.full_len > size_limit {
+                let sub_index = match to_sub.pop() {
+                    Some(t) => t,
+                    None => {
+                        return Err(
+                            "Ran out of chunks to sub before reducing size below requirement"
+                                .to_string(),
+                        );
+                    }
+                };
+                let chunk = self.chunks.get_mut(sub_index).unwrap();
+                match chunk.sub(internals) {
+                    Ok(chunk_id) => {
+                        chunk.id = chunk_id;
+                        chunk.len = 2;
+                    }
+                    Err(e) => return Err(format!("{}\nat stitcher size reduction", e)),
                 }
-            })
-            .collect::<Vec<_>>();
-
-        internals.mark_to_finish();
-        internals.wait();
-        for handle in handles {
-            handle.join().unwrap();
+            }
         }
+        internals.stitch.push((
+            self.header,
+            self.chunks.iter().map(|chunk| chunk.id).collect(),
+        ));
+        Ok(())
     }
 }

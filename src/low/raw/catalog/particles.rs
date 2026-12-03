@@ -81,6 +81,7 @@ pub enum ParticleSpec {
         motion_variation: ParticleNumber,
     },
     ItemSnowball,
+    OrangePoplarLeaves,
     Nautilus {
         motion: ParticleMotion,
         motion_variation: ParticleNumber,
@@ -117,6 +118,7 @@ pub enum ParticleSpec {
     },
     GustEmitterSmall,
     HappyVillager,
+    YellowPoplarLeaves,
     Enchant {
         motion: ParticleMotion,
         motion_variation: ParticleNumber,
@@ -320,6 +322,7 @@ pub enum ParticleSpec {
         motion: ParticleMotion,
         motion_variation: ParticleNumber,
     },
+    RedPoplarLeaves,
     Flash {
         color: u32,
         color_variation: ParticleNumber,
@@ -415,6 +418,7 @@ impl ParticleSpec {
             Self::GeyserBase { .. } => "geyser_base",
             Self::SculkChargePop { .. } => "sculk_charge_pop",
             Self::ItemSnowball => "item_snowball",
+            Self::OrangePoplarLeaves => "orange_poplar_leaves",
             Self::Nautilus { .. } => "nautilus",
             Self::Trail { .. } => "trail",
             Self::RaidOmen { .. } => "raid_omen",
@@ -428,6 +432,7 @@ impl ParticleSpec {
             Self::BlockMarker { .. } => "block_marker",
             Self::GustEmitterSmall => "gust_emitter_small",
             Self::HappyVillager => "happy_villager",
+            Self::YellowPoplarLeaves => "yellow_poplar_leaves",
             Self::Enchant { .. } => "enchant",
             Self::WaxOn { .. } => "wax_on",
             Self::CampfireSignalSmoke { .. } => "campfire_signal_smoke",
@@ -497,6 +502,7 @@ impl ParticleSpec {
             Self::FallingHoney => "falling_honey",
             Self::CampfireCosySmoke { .. } => "campfire_cosy_smoke",
             Self::Snowflake { .. } => "snowflake",
+            Self::RedPoplarLeaves => "red_poplar_leaves",
             Self::Flash { .. } => "flash",
             Self::Fishing { .. } => "fishing",
             Self::Geyser { .. } => "geyser",
@@ -580,6 +586,7 @@ impl ParticleSpec {
                 data.insert("motionVariation".into(), motion_variation.to_value());
             }
             Self::ItemSnowball => {}
+            Self::OrangePoplarLeaves => {}
             Self::Nautilus {
                 motion,
                 motion_variation,
@@ -641,6 +648,7 @@ impl ParticleSpec {
             }
             Self::GustEmitterSmall => {}
             Self::HappyVillager => {}
+            Self::YellowPoplarLeaves => {}
             Self::Enchant {
                 motion,
                 motion_variation,
@@ -1036,6 +1044,7 @@ impl ParticleSpec {
                 data.insert("z".into(), motion.z.to_value());
                 data.insert("motionVariation".into(), motion_variation.to_value());
             }
+            Self::RedPoplarLeaves => {}
             Self::Flash {
                 color,
                 color_variation,
@@ -1199,6 +1208,7 @@ impl ParticleSpec {
             ],
             "sculk_charge_pop" => &["motionVariation", "x", "y", "z"],
             "item_snowball" => &[],
+            "orange_poplar_leaves" => &[],
             "nautilus" => &["motionVariation", "x", "y", "z"],
             "trail" => &["colorVariation", "rgb", "time", "x", "y", "z"],
             "raid_omen" => &["motionVariation"],
@@ -1212,6 +1222,7 @@ impl ParticleSpec {
             "block_marker" => &["material"],
             "gust_emitter_small" => &[],
             "happy_villager" => &[],
+            "yellow_poplar_leaves" => &[],
             "enchant" => &["motionVariation", "x", "y", "z"],
             "wax_on" => &["motionVariation", "x", "y", "z"],
             "campfire_signal_smoke" => &["motionVariation", "x", "y", "z"],
@@ -1290,6 +1301,7 @@ impl ParticleSpec {
             "falling_honey" => &[],
             "campfire_cosy_smoke" => &["motionVariation", "x", "y", "z"],
             "snowflake" => &["motionVariation", "x", "y", "z"],
+            "red_poplar_leaves" => &[],
             "flash" => &["colorVariation", "rgb"],
             "fishing" => &["motionVariation", "x", "y", "z"],
             "geyser" => &["waterBlocks"],
@@ -1370,6 +1382,7 @@ impl ParticleSpec {
                 motion_variation: number_field(data, "motionVariation")?,
             }),
             "item_snowball" => Ok(Self::ItemSnowball),
+            "orange_poplar_leaves" => Ok(Self::OrangePoplarLeaves),
             "nautilus" => Ok(Self::Nautilus {
                 motion: ParticleMotion {
                     x: number_field(data, "x")?,
@@ -1418,6 +1431,7 @@ impl ParticleSpec {
             }),
             "gust_emitter_small" => Ok(Self::GustEmitterSmall),
             "happy_villager" => Ok(Self::HappyVillager),
+            "yellow_poplar_leaves" => Ok(Self::YellowPoplarLeaves),
             "enchant" => Ok(Self::Enchant {
                 motion: ParticleMotion {
                     x: number_field(data, "x")?,
@@ -1753,6 +1767,7 @@ impl ParticleSpec {
                 },
                 motion_variation: number_field(data, "motionVariation")?,
             }),
+            "red_poplar_leaves" => Ok(Self::RedPoplarLeaves),
             "flash" => Ok(Self::Flash {
                 color: color_field(data, "rgb")?,
                 color_variation: number_field(data, "colorVariation")?,
@@ -1966,6 +1981,11 @@ pub static PARTICLES: &[ParticleKindSpec] = &[
         fields: &[],
     },
     ParticleKindSpec {
+        name: "ORANGE_POPLAR_LEAVES",
+        id: "orange_poplar_leaves",
+        fields: &[],
+    },
+    ParticleKindSpec {
         name: "NAUTILUS",
         id: "nautilus",
         fields: &["Motion", "Motion Variation"],
@@ -2028,6 +2048,11 @@ pub static PARTICLES: &[ParticleKindSpec] = &[
     ParticleKindSpec {
         name: "HAPPY_VILLAGER",
         id: "happy_villager",
+        fields: &[],
+    },
+    ParticleKindSpec {
+        name: "YELLOW_POPLAR_LEAVES",
+        id: "yellow_poplar_leaves",
         fields: &[],
     },
     ParticleKindSpec {
@@ -2385,6 +2410,11 @@ pub static PARTICLES: &[ParticleKindSpec] = &[
         name: "SNOWFLAKE",
         id: "snowflake",
         fields: &["Motion", "Motion Variation"],
+    },
+    ParticleKindSpec {
+        name: "RED_POPLAR_LEAVES",
+        id: "red_poplar_leaves",
+        fields: &[],
     },
     ParticleKindSpec {
         name: "FLASH",

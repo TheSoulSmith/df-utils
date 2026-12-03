@@ -1,9 +1,13 @@
+use std::collections::BTreeMap;
+
 use super::{
     raw::{VariableScope::Line, *},
     text_codes::{NumTextCode::*, *},
 };
-use crate::compiler_backend::internals::{GlobalInternals, LineInternals};
-
+use crate::{
+    compiler_backend::internals::{GlobalInternals, LineInternals},
+    low::raw::ParameterType::Number,
+};
 pub enum Op {
     Raw(RawTextNum),
     Var(StrTextCode),
@@ -87,33 +91,80 @@ enum PassState {
 #[derive(Clone)]
 struct Pass {
     state: PassState,
-    i: Vec<String>,
-    o: Vec<String>,
+    io: BTreeMap<String, PassIOEntry>,
+}
+
+#[derive(Clone, Copy)]
+struct PassIOEntry {
+    main_type: ParameterType,
+    var_type: ParameterType,
+}
+
+impl PassIOEntry {
+    fn var(ty: ParameterType) -> Self {
+        Self {
+            main_type: ParameterType::Variable,
+            var_type: ty,
+        }
+    }
+    fn merge(&mut self, other: Self) {
+        match self.main_type {
+            ParameterType::Variable => match other.main_type {
+                ParameterType::Variable => {
+                    if self.var_type != other.var_type {
+                        self.main_type = ParameterType::Invalid;
+                    }
+                }
+                ParameterType::Invalid => {}
+                o_type => match self.var_type {
+                    ParameterType::Variable => self.var_type = o_type,
+                    var_type if var_type == o_type => {}
+                    _ => self.main_type = ParameterType::Invalid,
+                },
+            },
+            ParameterType::Invalid => {}
+            main_type => match other.main_type {
+                ParameterType::Variable if main_type == other.var_type => *self = other,
+                o_main_type if main_type == o_main_type => {}
+                _ => self.main_type = ParameterType::Invalid,
+            },
+        }
+    }
+    fn no_out(&mut self) -> Result<(), ()> {
+        match self.main_type {
+            ParameterType::Variable => match self.var_type {
+                ParameterType::Variable => Err(()),
+                o => {
+                    self.main_type = o;
+                    Ok(())
+                }
+            },
+            _ => Ok(()),
+        }
+    }
 }
 
 impl Pass {
-    fn add_in(mut self, i: &StrTextCode) -> Result<Self, String> {
-        self.i.push(i.compile()?);
-        Ok(self)
-    }
-    fn add_out(mut self, o: &StrTextCode) -> Result<Self, String> {
-        self.o.push(o.compile()?);
+    fn add_io(mut self, i: &StrTextCode, entry: PassIOEntry) -> Result<Self, String> {
+        self.io.insert(i.compile()?, entry);
         Ok(self)
     }
     fn wrap(mut self) -> Self {
         self.state = PassState::Norm(self.state.into());
         self
     }
-    fn var(mut self, rhs: Self, name: String) -> Self {
-        for i in rhs.i {
-            match self.i.binary_search(&i) {
-                Ok(_) => {}
-                Err(t) => self.i.insert(t, i),
+    fn var(mut self, rhs: Self, name: StrTextCode) -> Self {
+        for (key, entry) in rhs.io {
+            let mut result = Ok(());
+            self.io.entry(key.clone()).and_modify(|t_entry| {
+                t_entry.merge(entry);
+                result = t_entry.no_out();
+            });
+            if result.is_err() {
+                self.io.remove(&key);
             }
         }
-        self.o = Vec::new();
-        self.o.push(name.clone());
-        self.state = PassState::Var(StrTextCode::Raw { v: name });
+        self.state = PassState::Var(name);
         self
     }
 }
@@ -122,8 +173,7 @@ impl From<PassState> for Pass {
     fn from(value: PassState) -> Self {
         Self {
             state: value,
-            i: Vec::new(),
-            o: Vec::new(),
+            io: BTreeMap::new(),
         }
     }
 }
@@ -164,17 +214,10 @@ impl std::ops::Add for PassState {
 impl std::ops::Add for Pass {
     type Output = Self;
     fn add(mut self, rhs: Self) -> Self::Output {
-        for i in rhs.i {
-            match self.i.binary_search(&i) {
-                Ok(_) => {}
-                Err(t) => self.i.insert(t, i),
-            }
-        }
-        for o in rhs.o {
-            match self.o.binary_search(&o) {
-                Ok(_) => {}
-                Err(t) => self.o.insert(t, o),
-            }
+        for (key, entry) in rhs.io {
+            self.io
+                .entry(key)
+                .and_modify(|t_entry| t_entry.merge(entry));
         }
         self.state = self.state + rhs.state;
         self
@@ -217,17 +260,10 @@ impl std::ops::Sub for PassState {
 impl std::ops::Sub for Pass {
     type Output = Self;
     fn sub(mut self, rhs: Self) -> Self::Output {
-        for i in rhs.i {
-            match self.i.binary_search(&i) {
-                Ok(_) => {}
-                Err(t) => self.i.insert(t, i),
-            }
-        }
-        for o in rhs.o {
-            match self.o.binary_search(&o) {
-                Ok(_) => {}
-                Err(t) => self.o.insert(t, o),
-            }
+        for (key, entry) in rhs.io {
+            self.io
+                .entry(key)
+                .and_modify(|t_entry| t_entry.merge(entry));
         }
         self.state = self.state - rhs.state;
         self
@@ -270,17 +306,10 @@ impl std::ops::Mul for PassState {
 impl std::ops::Mul for Pass {
     type Output = Self;
     fn mul(mut self, rhs: Self) -> Self::Output {
-        for i in rhs.i {
-            match self.i.binary_search(&i) {
-                Ok(_) => {}
-                Err(t) => self.i.insert(t, i),
-            }
-        }
-        for o in rhs.o {
-            match self.o.binary_search(&o) {
-                Ok(_) => {}
-                Err(t) => self.o.insert(t, o),
-            }
+        for (key, entry) in rhs.io {
+            self.io
+                .entry(key)
+                .and_modify(|t_entry| t_entry.merge(entry));
         }
         self.state = self.state * rhs.state;
         self
@@ -323,17 +352,10 @@ impl std::ops::Div for PassState {
 impl std::ops::Div for Pass {
     type Output = Self;
     fn div(mut self, rhs: Self) -> Self::Output {
-        for i in rhs.i {
-            match self.i.binary_search(&i) {
-                Ok(_) => {}
-                Err(t) => self.i.insert(t, i),
-            }
-        }
-        for o in rhs.o {
-            match self.o.binary_search(&o) {
-                Ok(_) => {}
-                Err(t) => self.o.insert(t, o),
-            }
+        for (key, entry) in rhs.io {
+            self.io
+                .entry(key)
+                .and_modify(|t_entry| t_entry.merge(entry));
         }
         self.state = self.state / rhs.state;
         self
@@ -372,43 +394,45 @@ impl TryInto<Item> for PassState {
     }
 }
 
-impl TryInto<Item> for Pass {
-    type Error = String;
-    fn try_into(self) -> Result<Item, Self::Error> {
-        self.state.try_into()
-    }
-}
-
 impl Op {
     pub fn compile(
         self,
         internals: &LineInternals,
-        g_internals: GlobalInternals,
+        g_internals: &GlobalInternals,
     ) -> Result<(Chunk, NumTextCode), String> {
         let mut chunk = Chunk::new(g_internals);
         let mut m_internals = internals.clone();
         let code = self.compile_helper(&mut AlgebraState::new(), &mut m_internals, &mut chunk)?;
-        chunk.set_inputs(code.i);
-        chunk.set_outputs(code.o);
+        chunk.io = code
+            .io
+            .iter()
+            .map(|(key, value)| (key.clone(), value.main_type))
+            .collect();
         Ok((chunk, code.state.into()))
     }
     pub fn assign(
         self,
         internals: &LineInternals,
-        g_internals: GlobalInternals,
+        g_internals: &GlobalInternals,
         name: String,
         scope: VariableScope,
     ) -> Result<Chunk, String> {
         let mut chunk = Chunk::new(g_internals);
         let mut m_internals = internals.clone();
-        let code = self.compile_helper(&mut AlgebraState::new(), &mut m_internals, &mut chunk)?;
-        chunk.set_inputs(code.i.clone());
-        if scope == VariableScope::Line {
-            chunk.set_outputs(vec![name.clone()])
-        };
+        let Pass { state, mut io } =
+            self.compile_helper(&mut AlgebraState::new(), &mut m_internals, &mut chunk)?;
+        chunk.io = io
+            .iter_mut()
+            .map(|(key, value)| {
+                let r = value.no_out();
+                (key.clone(), value.main_type, r)
+            })
+            .filter(|(_, _, r)| r.is_ok())
+            .map(|(k, v, _)| (k, v))
+            .collect();
         chunk.push(
             Block::action(SetVar::Equal {
-                params: (Item::Variable { name, scope }, code.try_into()?),
+                params: (Item::Variable { name, scope }, state.try_into()?),
                 tags: (),
             })
             .unwrap(),
@@ -423,9 +447,9 @@ impl Op {
     ) -> Result<Pass, String> {
         match self {
             Self::Raw(v) => Ok(PassState::Norm(Raw { v }).into()),
-            Self::Var(name) => Ok(Pass::from(PassState::Var(name.clone()))
-                .add_in(&name)?
-                .add_out(&name)?),
+            Self::Var(name) => {
+                Pass::from(PassState::Var(name.clone())).add_io(&name, PassIOEntry::var(Number))
+            }
             Self::Add(args) => {
                 let a = args.0;
                 let b = args.1;
@@ -543,13 +567,16 @@ impl Op {
                                 name: out_name.clone(),
                                 scope: Line,
                             },
-                            vec![a_out.clone().try_into()?, b_out.clone().try_into()?],
+                            vec![
+                                a_out.state.clone().try_into()?,
+                                b_out.state.clone().try_into()?,
+                            ],
                         ),
                         tags: (Some(TagOptionsDefaultFloorResult::FloorResult),),
                     })
                     .unwrap(),
                 );
-                Ok(a_out.var(b_out, out_name))
+                Ok(a_out.var(b_out, StrTextCode::Raw { v: out_name }))
             }
             Self::Mod(args) => {
                 let a = args.0;

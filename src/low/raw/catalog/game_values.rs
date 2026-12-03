@@ -191,7 +191,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Location,
     },
     GameValueSpec {
-        name: "§xTarget Block Side",
+        name: "Target Block Side",
         aliases: &["Target Block Face"],
         category: "Locational Values",
         return_type: ItemKind::Vector,
@@ -257,13 +257,13 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Location,
     },
     GameValueSpec {
-        name: "§xVelocity",
+        name: "Velocity",
         aliases: &[],
         category: "Locational Values",
         return_type: ItemKind::Vector,
     },
     GameValueSpec {
-        name: "§xDirection",
+        name: "Direction",
         aliases: &[],
         category: "Locational Values",
         return_type: ItemKind::Vector,
@@ -329,7 +329,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Item,
     },
     GameValueSpec {
-        name: "§xName ",
+        name: "Name ",
         aliases: &[],
         category: "Informational Values",
         return_type: ItemKind::Component,
@@ -353,7 +353,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Text,
     },
     GameValueSpec {
-        name: "§xOpen Inventory Title ",
+        name: "Open Inventory Title ",
         aliases: &[],
         category: "Informational Values",
         return_type: ItemKind::Component,
@@ -401,25 +401,25 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Text,
     },
     GameValueSpec {
-        name: "§xDisplay Entity Left Rotation",
+        name: "Display Entity Left Rotation",
         aliases: &[],
         category: "Informational Values",
         return_type: ItemKind::Vector,
     },
     GameValueSpec {
-        name: "§xDisplay Entity Right Rotation",
+        name: "Display Entity Right Rotation",
         aliases: &[],
         category: "Informational Values",
         return_type: ItemKind::Vector,
     },
     GameValueSpec {
-        name: "§xDisplay Entity Translation",
+        name: "Display Entity Translation",
         aliases: &[],
         category: "Informational Values",
         return_type: ItemKind::Vector,
     },
     GameValueSpec {
-        name: "§xDisplay Entity Scale",
+        name: "Display Entity Scale",
         aliases: &[],
         category: "Informational Values",
         return_type: ItemKind::Vector,
@@ -443,7 +443,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::BlockTag,
     },
     GameValueSpec {
-        name: "§xText Display Text",
+        name: "Text Display Text",
         aliases: &[],
         category: "Informational Values",
         return_type: ItemKind::Component,
@@ -497,7 +497,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Location,
     },
     GameValueSpec {
-        name: "§xEvent Block Side",
+        name: "Event Block Side",
         aliases: &[],
         category: "Event Values",
         return_type: ItemKind::Vector,
@@ -527,7 +527,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Number,
     },
     GameValueSpec {
-        name: "§xEvent Knockback",
+        name: "Event Knockback",
         aliases: &[],
         category: "Event Values",
         return_type: ItemKind::Vector,
@@ -539,7 +539,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Text,
     },
     GameValueSpec {
-        name: "§xEvent Death Message ",
+        name: "Event Death Message ",
         aliases: &[],
         category: "Event Values",
         return_type: ItemKind::Component,
@@ -558,7 +558,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
     },
     GameValueSpec {
         name: "Event Affected Blocks",
-        aliases: &["§2Event Explosion Affected Blocks"],
+        aliases: &["Event Explosion Affected Blocks"],
         category: "Event Values",
         return_type: ItemKind::List,
     },
@@ -827,7 +827,7 @@ pub static GAME_VALUES: &[GameValueSpec] = &[
         return_type: ItemKind::Text,
     },
     GameValueSpec {
-        name: "§xPlot Name",
+        name: "Plot Name",
         aliases: &[],
         category: "Plot Values",
         return_type: ItemKind::Component,

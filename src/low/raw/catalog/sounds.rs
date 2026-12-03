@@ -416,6 +416,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "entity.goat.screaming.ram_impact",
     },
     SoundSpec {
+        name: "ENTITY.CUSHION.SIT",
+        id: "entity.cushion.sit",
+    },
+    SoundSpec {
         name: "BLOCK.NOTE_BLOCK.FLUTE",
         id: "block.note_block.flute",
     },
@@ -438,6 +442,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.TUFF.BREAK",
         id: "block.tuff.break",
+    },
+    SoundSpec {
+        name: "ENTITY.CUSHION.GET_UP",
+        id: "entity.cushion.get_up",
     },
     SoundSpec {
         name: "BLOCK.NYLIUM.BREAK",
@@ -474,6 +482,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.FLOWERING_AZALEA.BREAK",
         id: "block.flowering_azalea.break",
+    },
+    SoundSpec {
+        name: "BLOCK.POPLAR_LEAVES.STEP",
+        id: "block.poplar_leaves.step",
     },
     SoundSpec {
         name: "BLOCK.RESIN_BRICKS.STEP",
@@ -1420,6 +1432,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "item.spear.attack",
     },
     SoundSpec {
+        name: "BLOCK.STRAW_BED.HIT",
+        id: "block.straw_bed.hit",
+    },
+    SoundSpec {
         name: "BLOCK.MOSS.STEP",
         id: "block.moss.step",
     },
@@ -1604,6 +1620,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "music_disc.chirp",
     },
     SoundSpec {
+        name: "BLOCK.POPLAR_LEAVES.FALL",
+        id: "block.poplar_leaves.fall",
+    },
+    SoundSpec {
         name: "ENTITY.BAT.DEATH",
         id: "entity.bat.death",
     },
@@ -1650,6 +1670,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "ENTITY.FIREWORK_ROCKET.LARGE_BLAST",
         id: "entity.firework_rocket.large_blast",
+    },
+    SoundSpec {
+        name: "BLOCK.SHELF_MUSHROOM.BOUNCE",
+        id: "block.shelf_mushroom.bounce",
     },
     SoundSpec {
         name: "BLOCK.CREAKING_HEART.HURT",
@@ -2484,6 +2508,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "block.hanging_sign.fall",
     },
     SoundSpec {
+        name: "BLOCK.RED_SHRUB.BREAK",
+        id: "block.red_shrub.break",
+    },
+    SoundSpec {
         name: "ENTITY.HORSE.ARMOR",
         id: "entity.horse.armor",
     },
@@ -2942,6 +2970,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "ENTITY.POLAR_BEAR.AMBIENT_BABY",
         id: "entity.polar_bear.ambient_baby",
+    },
+    SoundSpec {
+        name: "BLOCK.SHELF_MUSHROOM.PLACE",
+        id: "block.shelf_mushroom.place",
     },
     SoundSpec {
         name: "ENTITY.ELDER_GUARDIAN.AMBIENT_LAND",
@@ -4096,6 +4128,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "block.sand.place",
     },
     SoundSpec {
+        name: "BLOCK.SHELF_MUSHROOM.STEP",
+        id: "block.shelf_mushroom.step",
+    },
+    SoundSpec {
         name: "ENTITY.SPIDER.DEATH",
         id: "entity.spider.death",
     },
@@ -4154,6 +4190,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.CHAIN.PLACE",
         id: "block.chain.place",
+    },
+    SoundSpec {
+        name: "BLOCK.STRAW_BED.BREAK_LEAVE",
+        id: "block.straw_bed.break_leave",
     },
     SoundSpec {
         name: "BLOCK.METAL.FALL",
@@ -4254,6 +4294,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.CHAIN.BREAK",
         id: "block.chain.break",
+    },
+    SoundSpec {
+        name: "BLOCK.POPLAR_LEAVES.AMBIENT",
+        id: "block.poplar_leaves.ambient",
     },
     SoundSpec {
         name: "BLOCK.SMALL_DRIPLEAF.STEP",
@@ -4438,6 +4482,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.POINTED_DRIPSTONE.DRIP_WATER_INTO_CAULDRON",
         id: "block.pointed_dripstone.drip_water_into_cauldron",
+    },
+    SoundSpec {
+        name: "BLOCK.STRAW_BED.PLACE",
+        id: "block.straw_bed.place",
     },
     SoundSpec {
         name: "ENTITY.PIGLIN.JEALOUS",
@@ -4770,6 +4818,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.VAULT.DEACTIVATE",
         id: "block.vault.deactivate",
+    },
+    SoundSpec {
+        name: "BLOCK.STRAW_BED.BREAK",
+        id: "block.straw_bed.break",
     },
     SoundSpec {
         name: "ENTITY.WOLF_GRUMPY.AMBIENT",
@@ -5308,6 +5360,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "block.note_block.bell",
     },
     SoundSpec {
+        name: "BLOCK.SHELF_MUSHROOM.BREAK",
+        id: "block.shelf_mushroom.break",
+    },
+    SoundSpec {
         name: "BLOCK.GLASS.FALL",
         id: "block.glass.fall",
     },
@@ -5422,6 +5478,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.PACKED_MUD.HIT",
         id: "block.packed_mud.hit",
+    },
+    SoundSpec {
+        name: "BLOCK.SHELF_MUSHROOM.FALL",
+        id: "block.shelf_mushroom.fall",
     },
     SoundSpec {
         name: "MUSIC_DISC.PRECIPICE",
@@ -5904,6 +5964,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "block.big_dripleaf.step",
     },
     SoundSpec {
+        name: "BLOCK.RED_SHRUB.PLACE",
+        id: "block.red_shrub.place",
+    },
+    SoundSpec {
         name: "BLOCK.SOUL_SAND.PLACE",
         id: "block.soul_sand.place",
     },
@@ -6172,6 +6236,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "ui.stonecutter.take_result",
     },
     SoundSpec {
+        name: "BLOCK.POPLAR_LEAVES.PLACE",
+        id: "block.poplar_leaves.place",
+    },
+    SoundSpec {
         name: "ENTITY.PIG.HURT",
         id: "entity.pig.hurt",
     },
@@ -6198,6 +6266,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "BLOCK.CHERRY_WOOD_HANGING_SIGN.FALL",
         id: "block.cherry_wood_hanging_sign.fall",
+    },
+    SoundSpec {
+        name: "BLOCK.POPLAR_LEAVES.HIT",
+        id: "block.poplar_leaves.hit",
     },
     SoundSpec {
         name: "ENTITY.WANDERING_TRADER.DISAPPEARED",
@@ -6360,6 +6432,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "entity.skeleton_horse.swim",
     },
     SoundSpec {
+        name: "ENTITY.CUSHION.PLACE",
+        id: "entity.cushion.place",
+    },
+    SoundSpec {
         name: "BLOCK.AZALEA.FALL",
         id: "block.azalea.fall",
     },
@@ -6490,6 +6566,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "ENTITY.PARROT.IMITATE.PIGLIN_BRUTE",
         id: "entity.parrot.imitate.piglin_brute",
+    },
+    SoundSpec {
+        name: "BLOCK.POPLAR_LEAVES.BREAK",
+        id: "block.poplar_leaves.break",
     },
     SoundSpec {
         name: "BLOCK.WOODEN_TRAPDOOR.CLOSE",
@@ -7128,6 +7208,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "block.azalea_leaves.step",
     },
     SoundSpec {
+        name: "BLOCK.STRAW_BED.STEP",
+        id: "block.straw_bed.step",
+    },
+    SoundSpec {
         name: "ENTITY.CAT_ROYAL.HURT",
         id: "entity.cat_royal.hurt",
     },
@@ -7548,6 +7632,10 @@ pub static SOUNDS: &[SoundSpec] = &[
         id: "block.barrel.close",
     },
     SoundSpec {
+        name: "BLOCK.STRAW_BED.FALL",
+        id: "block.straw_bed.fall",
+    },
+    SoundSpec {
         name: "BLOCK.LEAF_LITTER.STEP",
         id: "block.leaf_litter.step",
     },
@@ -7654,6 +7742,10 @@ pub static SOUNDS: &[SoundSpec] = &[
     SoundSpec {
         name: "ENTITY.GUARDIAN.HURT",
         id: "entity.guardian.hurt",
+    },
+    SoundSpec {
+        name: "ENTITY.CUSHION.BREAK",
+        id: "entity.cushion.break",
     },
     SoundSpec {
         name: "ENTITY.FISHING_BOBBER.RETRIEVE",

@@ -1,0 +1,17 @@
+name: Catalog
+
+on:
+    push: 
+        branches: ["master"]
+    pull_request:
+        branches: ["master"]
+
+jobs:
+    update:
+        
+        runs-on: ubuntu-latest
+
+        steps:
+        - uses: actions/checkout@v4
+        - name: Update
+          run: python3 scripts/generate_action_dump.py data/actiondump.json

@@ -273,9 +273,8 @@ impl GlobalInternals {
                 header,
                 chunk_ids
                     .iter()
-                    .map(|id| chunks.binary_search_by_key(id, |chunk| chunk.1))
-                    .map(|r| r.unwrap())
-                    .collect::<Vec<_>>(),
+                    .map(|id| chunks.binary_search_by_key(id, |chunk| chunk.1).unwrap())
+                    .collect::<Vec<usize>>(),
             )
         });
 

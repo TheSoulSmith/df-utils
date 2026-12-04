@@ -1053,19 +1053,34 @@ impl Block {
     }
 }
 
-pub(crate) fn compile(header: Header, chunks: Vec<Vec<Value>>) -> String {
-    let mut value = vec![header.to_value().unwrap()];
+pub(crate) fn compile(header: Header, chunks: Vec<Vec<Value>>) -> Result<String, String> {
+    let wire_header = match header.to_value() {
+        Ok(v) => v,
+        Err(_) => return Err("Could not compile header".to_string()),
+    };
+    let mut value = vec![wire_header];
     for mut chunk in chunks {
         value.append(&mut chunk);
     }
-    let json = serde_json::to_vec(&value).unwrap();
+    let json = match serde_json::to_vec(&value) {
+        Ok(v) => v,
+        Err(e) => return Err(format!("{}\nat conversion of value to json", e)),
+    };
     let mut encoder = flate2::GzBuilder::new()
         .mtime(0)
         .operating_system(255)
         .write(Vec::new(), flate2::Compression::default());
-    std::io::Write::write_all(&mut encoder, &json).unwrap();
+    match std::io::Write::write_all(&mut encoder, &json) {
+        Ok(_) => {}
+        Err(e) => return Err(format!("{}\nat gzip encoder writing", e)),
+    };
     use base64::Engine;
-    base64::engine::general_purpose::STANDARD.encode(encoder.finish().unwrap())
+    Ok(
+        base64::engine::general_purpose::STANDARD.encode(match encoder.finish() {
+            Ok(v) => v,
+            Err(e) => return Err(format!("{}\nat base64 encoding", e)),
+        }),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

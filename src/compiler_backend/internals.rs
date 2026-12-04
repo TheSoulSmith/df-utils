@@ -39,7 +39,7 @@ pub struct GlobalInternals {
     // Compiled JSON chunks and their original identifiers.
     finished_chunk_queue: SegQueue<(Vec<Value>, usize)>,
     // User closures that may enqueue more work.
-    tasks: SegQueue<Box<dyn FnOnce(&GlobalInternals) + Send>>,
+    tasks: SegQueue<Box<dyn FnOnce(&GlobalInternals) -> () + Send>>,
     // Set after submission ends so workers can exit once queues are empty.
     should_finish: AtomicBool,
     // Set for recoverable compilation errors and checked by the public handle.
@@ -134,26 +134,6 @@ impl Drop for WorkerGuard<'_> {
     }
 }
 
-struct InFlightGuard<'a> {
-    internals: &'a GlobalInternals,
-    armed: bool,
-}
-
-impl InFlightGuard<'_> {
-    fn disarm(mut self) {
-        self.internals.active_tasks.fetch_sub(1, SeqCst);
-        self.armed = false;
-    }
-}
-
-impl Drop for InFlightGuard<'_> {
-    fn drop(&mut self) {
-        if self.armed {
-            self.internals.active_tasks.fetch_sub(1, SeqCst);
-        }
-    }
-}
-
 impl AtomicMangler {
     fn new() -> Self {
         Self {
@@ -218,10 +198,6 @@ impl GlobalInternals {
             // Chunks are prioritized because tasks commonly enqueue chunks.
             match self.chunk_queue.pop() {
                 Some((chunk, note)) => {
-                    let in_flight = InFlightGuard {
-                        internals: self,
-                        armed: true,
-                    };
                     match chunk.validate_compilable() {
                         Ok(_) => {
                             self.finished_chunk_queue
@@ -229,23 +205,25 @@ impl GlobalInternals {
                         }
                         Err(e) => {
                             self.errored.store(true, SeqCst);
-                            println!("{}\nat {}", e, note)
+                            eprintln!("{}\nat {}", e, note)
                         }
                     }
-                    in_flight.disarm();
+                    self.active_tasks.fetch_sub(1, SeqCst);
                     continue;
                 }
                 None => {}
             }
             match self.tasks.pop() {
                 Some(task) => {
-                    let in_flight = InFlightGuard {
-                        internals: self,
-                        armed: true,
-                    };
                     // The task may synchronously submit additional work.
-                    task(self);
-                    in_flight.disarm();
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task(self))) {
+                        Ok(_) => {}
+                        Err(_) => {
+                            eprintln!("Task execution panicked");
+                            self.error();
+                        }
+                    };
+                    self.active_tasks.fetch_sub(1, SeqCst);
                 }
                 None => {
                     let remaining = self.active_tasks.fetch_sub(1, SeqCst) - 1;
@@ -266,7 +244,7 @@ impl GlobalInternals {
     ///
     /// This does not end the compilation or panic, which allows the compilation to record more errors, providing a better debugging experience.
     ///
-    /// You should also use `println!` to log the specifics of your error.
+    /// You should also use `eprintln!` to log the specifics of your error.
     pub fn error(&self) {
         self.errored.store(true, SeqCst);
     }
@@ -287,7 +265,7 @@ impl GlobalInternals {
     /// Sorts compiled chunks by identifier and stitches each requested output.
     ///
     /// Sorting makes assembly independent of lock-free queue completion order.
-    pub(crate) fn complete(self) -> Vec<String> {
+    pub(crate) fn complete(self) -> Result<Vec<String>, ()> {
         let mut chunks: Vec<(Vec<Value>, usize)> = self.finished_chunk_queue.into_iter().collect();
         chunks.sort_by_key(|c| c.1);
         let out = self.stitch.into_iter().map(|(header, chunk_ids)| {
@@ -301,13 +279,26 @@ impl GlobalInternals {
             )
         });
 
-        out.map(|(header, chunk_ids)| {
-            compile(
-                header.clone(),
-                chunk_ids.iter().map(|id| chunks[*id].0.clone()).collect(),
-            )
-        })
-        .collect()
+        let mut err = false;
+
+        let compiled = out
+            .map(|(header, chunk_ids)| {
+                match compile(
+                    header.clone(),
+                    chunk_ids.iter().map(|id| chunks[*id].0.clone()).collect(),
+                ) {
+                    Err(e) => {
+                        err = true;
+                        eprintln!("{}\n at stitched compilation", e.clone());
+                        Err(e)
+                    }
+                    v => v,
+                }
+            })
+            .filter(|r| r.is_ok())
+            .map(|r| r.unwrap())
+            .collect();
+        if err { Err(()) } else { Ok(compiled) }
     }
 
     /// Blocks until every compiler worker has exited.
@@ -340,18 +331,14 @@ impl Stitcher {
     /// Puts this Stitcher in the compilation queue.
     /// Also divides it up into multiple functions if it is too long.
     pub fn stitch(mut self, internals: &GlobalInternals, size_limit: usize) -> Result<(), String> {
-        // This function is going to take a lot of work because of all the IO shenanigans.
-        // Headers now have `get_inputs()` and `get_outputs()` functions that should make this easier.
         if self.full_len > size_limit {
             let mut to_sub: Vec<usize> = Vec::new();
             for (entry_index, entry) in self.chunks.iter().enumerate() {
-                match to_sub
-                    .binary_search_by_key(&entry.len, |check_entry| self.chunks[*check_entry].len)
-                {
-                    Ok(_) => panic!("This should be unreachable"),
-                    Err(index) => to_sub.insert(index, entry_index),
-                };
+                if entry.len > 2 {
+                    to_sub.push(entry_index);
+                }
             }
+            to_sub.sort_by_key(|entry_index| self.chunks[*entry_index].len);
             while self.full_len > size_limit {
                 let sub_index = match to_sub.pop() {
                     Some(t) => t,
@@ -363,10 +350,13 @@ impl Stitcher {
                     }
                 };
                 let chunk = self.chunks.get_mut(sub_index).unwrap();
+                let old_len = chunk.len;
                 match chunk.sub(internals) {
                     Ok(chunk_id) => {
                         chunk.id = chunk_id;
                         chunk.len = 2;
+                        self.full_len -= old_len;
+                        self.full_len += 2;
                     }
                     Err(e) => return Err(format!("{}\nat stitcher size reduction", e)),
                 }
@@ -377,5 +367,194 @@ impl Stitcher {
             self.chunks.iter().map(|chunk| chunk.id).collect(),
         ));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AtomicMangler, GlobalInternals, LineInternals, Mangler, Stitcher};
+    use crate::low::raw::{Block, Chunk, Control, Header};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+    };
+
+    fn wait_chunk(internals: &GlobalInternals) -> Chunk {
+        let mut chunk = Chunk::new(internals);
+        chunk.push(
+            Block::action(Control::Wait {
+                params: (None,),
+                tags: (None,),
+            })
+            .unwrap(),
+        );
+        chunk
+    }
+
+    #[test]
+    fn line_mangler_starts_at_zero_and_clones_are_independent() {
+        let mut line = LineInternals::new();
+        assert_eq!(line.op_var(), "df-utils-internals-op:0");
+        assert_eq!(line.op_var(), "df-utils-internals-op:1");
+
+        let mut cloned = line.clone();
+        assert_eq!(cloned.op_var(), "df-utils-internals-op:2");
+
+        assert_eq!(line.op_var(), "df-utils-internals-op:2");
+    }
+
+    #[test]
+    fn mangler_allocates_monotonic_ids_and_names() {
+        let mangler = Mangler::new();
+        let mut mangler = mangler;
+        assert_eq!(mangler.id(), 0);
+        assert_eq!(mangler.id(), 1);
+
+        let mangler = AtomicMangler::new();
+        assert_eq!(mangler.id(), 0);
+        assert_eq!(mangler.id(), 1);
+        assert_eq!(mangler.name(), "df-utils-internals:2");
+    }
+
+    #[test]
+    fn global_internals_runs_submitted_tasks_and_tracks_errors() {
+        let internals = GlobalInternals::new(1);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let task_calls = calls.clone();
+
+        internals.submit(move |_| {
+            task_calls.fetch_add(1, SeqCst);
+        });
+        internals.mark_to_finish();
+        internals.run();
+
+        assert_eq!(calls.load(SeqCst), 1);
+        assert!(!internals.errored());
+
+        internals.error();
+        assert!(internals.errored());
+    }
+
+    #[test]
+    fn chunk_ids_are_unique_in_submission_order() {
+        let internals = GlobalInternals::new(1);
+        let first = Chunk::new(&internals);
+        let second = Chunk::new(&internals);
+
+        assert_ne!(first.id(), second.id());
+        assert_eq!(first.id(), 0);
+        assert_eq!(second.id(), 1);
+    }
+
+    #[test]
+    fn stitcher_accepts_chunks_below_the_size_limit() {
+        let internals = GlobalInternals::new(1);
+        let chunk = wait_chunk(&internals);
+        let header = Header::function("main", true).unwrap();
+
+        let mut stitcher = Stitcher::new(header);
+        stitcher.push(&chunk);
+        assert_eq!(stitcher.full_len, 1);
+        assert_eq!(stitcher.chunks[0].id, chunk.id());
+
+        stitcher.stitch(&internals, 10).unwrap();
+        let request = internals.stitch.pop().unwrap();
+        assert_eq!(request.1, vec![chunk.id()]);
+    }
+
+    #[test]
+    fn stitcher_reduces_equal_sized_chunks_without_panicking() {
+        let internals = GlobalInternals::new(1);
+        let mut second = wait_chunk(&internals);
+
+        second.push(
+            Block::action(Control::Wait {
+                params: (None,),
+                tags: (None,),
+            })
+            .unwrap(),
+        );
+        second.push(
+            Block::action(Control::Wait {
+                params: (None,),
+                tags: (None,),
+            })
+            .unwrap(),
+        );
+
+        let mut equal_first = wait_chunk(&internals);
+        equal_first.push(
+            Block::action(Control::Wait {
+                params: (None,),
+                tags: (None,),
+            })
+            .unwrap(),
+        );
+        equal_first.push(
+            Block::action(Control::Wait {
+                params: (None,),
+                tags: (None,),
+            })
+            .unwrap(),
+        );
+
+        let mut stitcher = Stitcher::new(Header::function("main", true).unwrap());
+        stitcher.push(&equal_first);
+        stitcher.push(&second);
+
+        assert_eq!(stitcher.full_len, 6);
+        assert!(stitcher.stitch(&internals, 4).is_ok());
+        assert_eq!(internals.chunk_queue.pop().is_some(), true);
+
+        let main_request = internals.stitch.pop();
+        assert!(main_request.is_some());
+    }
+
+    #[test]
+    fn stitcher_reports_when_chunks_cannot_be_reduced_enough() {
+        let internals = GlobalInternals::new(1);
+        let chunk = wait_chunk(&internals);
+        let mut stitcher = Stitcher::new(Header::function("main", true).unwrap());
+        stitcher.push(&chunk);
+
+        let error = stitcher.stitch(&internals, 0).unwrap_err();
+        assert_eq!(
+            error,
+            "Ran out of chunks to sub before reducing size below requirement"
+        );
+    }
+
+    #[test]
+    fn complete_sorts_chunks_by_id_and_assembles_in_requested_order() {
+        let internals = GlobalInternals::new(1);
+        let mut first = wait_chunk(&internals);
+        first
+            .io
+            .insert("first".to_string(), crate::low::raw::ParameterType::Number);
+        let mut second = wait_chunk(&internals);
+        second
+            .io
+            .insert("second".to_string(), crate::low::raw::ParameterType::Text);
+
+        let header = Header::function("main", true).unwrap();
+        let mut stitcher = Stitcher::new(header);
+        stitcher.push(&second);
+        stitcher.push(&first);
+        stitcher.stitch(&internals, 100).unwrap();
+
+        internals
+            .chunk_queue
+            .push((second.clone(), "second chunk".to_string()));
+        internals
+            .chunk_queue
+            .push((first.clone(), "first chunk".to_string()));
+        internals.mark_to_finish();
+        internals.run();
+
+        assert!(!internals.errored());
+
+        let output = internals.complete().unwrap();
+        assert_eq!(output.len(), 1);
+        assert!(output[0].starts_with("H4sI"));
     }
 }

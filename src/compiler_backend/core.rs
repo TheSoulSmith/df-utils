@@ -25,8 +25,8 @@ impl CompilerHandle {
     /// unrecoverable setup error.
     pub fn new() -> Self {
         let core_ids = match core_affinity::get_core_ids() {
-            Some(t) => t,
-            None => panic!("Could not retrieve core IDs"),
+            Some(t) if t.len() > 0 => t,
+            _ => panic!("Could not retrieve core IDs"),
         };
         let internals = Arc::new(GlobalInternals::new(core_ids.len()));
         let mut thread_handles = Vec::with_capacity(core_ids.len());
@@ -60,6 +60,8 @@ impl CompilerHandle {
     /// referenced, which should only be possible while a submitted closure is
     /// still running.
     ///
+    /// If it returns an error, it will have logged whatever caused it.
+    ///
     /// This consumes the handle and must be called only after all work has
     /// been submitted.
     pub fn complete(self) -> Result<Vec<String>, ()> {
@@ -72,7 +74,7 @@ impl CompilerHandle {
             Err(())
         } else {
             match Arc::try_unwrap(self.internals) {
-                Ok(t) => Ok(t.complete()),
+                Ok(t) => t.complete(),
                 Err(_) => Err(()),
             }
         }

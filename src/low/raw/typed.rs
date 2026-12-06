@@ -405,7 +405,7 @@ impl ActionCall {
             .expect("validated block")
     }
 
-    fn to_value(&self) -> Value {
+    pub(crate) fn to_value(&self) -> Value {
         self.0.clone()
     }
 
@@ -808,7 +808,7 @@ impl Header {
         Self::process_from_parts(name.into(), hidden, slotted, extra_items)
     }
 
-    fn to_value(&self) -> Result<Value, ()> {
+    pub(crate) fn to_value(&self) -> Result<Value, ()> {
         match &self.0 {
             HeaderKind::Event(call) => Ok(call.to_value()),
             HeaderKind::Function {
@@ -880,30 +880,11 @@ impl Header {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Block(BlockKindNode);
-
-#[derive(Clone, Debug, PartialEq)]
-enum BlockKindNode {
-    Action(ActionCall),
-    If {
-        condition: ActionCall,
-        then_body: Vec<Block>,
-        else_body: Option<Vec<Block>>,
-    },
-    Repeat {
-        repeat: ActionCall,
-        body: Vec<Block>,
-    },
-}
-
-pub type ConditionParts<'a> = (&'a ActionCall, &'a [Block], Option<&'a [Block]>);
-
 /// A group of instructions that can be measured independently before being
 /// inlined into a code line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chunk {
-    instructions: Vec<Block>,
+    instructions: Vec<ActionCall>,
     id: usize,
     // No scope because this only needs to track line variables.
     pub io: BTreeMap<String, ParameterType>,
@@ -918,16 +899,16 @@ impl Chunk {
         }
     }
 
-    pub fn instructions(&self) -> &[Block] {
+    pub fn instructions(&self) -> &[ActionCall] {
         &self.instructions
     }
 
-    pub fn push(&mut self, instruction: Block) {
+    pub fn push(&mut self, instruction: ActionCall) {
         self.instructions.push(instruction);
     }
 
     pub fn block_count(&self) -> usize {
-        count_blocks(&self.instructions)
+        self.instructions.len()
     }
 
     pub fn measure(&self, limit: usize) -> BlockLength {
@@ -938,149 +919,21 @@ impl Chunk {
     }
 
     pub(crate) fn validate_compilable(&self) -> Result<(), ScriptError> {
-        self.validate_compilable_helper(self.instructions.as_slice())
-    }
-
-    fn validate_compilable_helper(&self, blocks: &[Block]) -> Result<(), ScriptError> {
-        for block in blocks {
-            let calls = match &block.0 {
-                BlockKindNode::Action(call) => vec![call],
-                BlockKindNode::If {
-                    condition,
-                    then_body,
-                    else_body,
-                } => {
-                    self.validate_compilable_helper(then_body)?;
-                    if let Some(body) = else_body {
-                        self.validate_compilable_helper(body)?;
-                    }
-                    vec![condition]
-                }
-                BlockKindNode::Repeat { repeat, body } => {
-                    self.validate_compilable_helper(body)?;
-                    vec![repeat]
-                }
-            };
-            for call in calls {
-                ActionCall::from_value(&call.to_value())?;
-            }
+        for action in &self.instructions {
+            ActionCall::from_value(&action.to_value())?;
         }
         Ok(())
     }
 
     pub fn compile(&self) -> Vec<Value> {
         let mut blocks = vec![];
-        encode_blocks(&self.instructions, &mut blocks);
+        encode_actions(&self.instructions, &mut blocks);
         blocks
     }
 
     pub fn id(&self) -> usize {
         self.id
     }
-}
-
-impl Block {
-    pub fn action(action: impl WireAction) -> Result<Self, ScriptError> {
-        let action = ActionCall::from_action(action)?;
-        if is_structural(action.block_kind()) {
-            return Err(ScriptError::Invalid(
-                "headers, conditions, and repeats must use their structured constructors".into(),
-            ));
-        }
-        Ok(Self(BlockKindNode::Action(action)))
-    }
-
-    pub fn call(call: ActionCall) -> Result<Self, ScriptError> {
-        if is_structural(call.block_kind()) {
-            return Err(ScriptError::Invalid(
-                "headers, conditions, and repeats must use their structured constructors".into(),
-            ));
-        }
-        Ok(Self(BlockKindNode::Action(call)))
-    }
-
-    pub fn conditional(
-        condition: impl WireAction,
-        then_body: Vec<Block>,
-        else_body: Option<Vec<Block>>,
-    ) -> Result<Self, ScriptError> {
-        let condition = ActionCall::from_action(condition)?;
-        if !is_condition(condition.block_kind()) {
-            return Err(ScriptError::Invalid(
-                "conditional requires an if-player/entity/game/variable action".into(),
-            ));
-        }
-        Ok(Self(BlockKindNode::If {
-            condition,
-            then_body,
-            else_body,
-        }))
-    }
-
-    pub fn repeat(repeat: impl WireAction, body: Vec<Block>) -> Result<Self, ScriptError> {
-        let repeat = ActionCall::from_action(repeat)?;
-        if repeat.block_kind() != BlockKind::Repeat {
-            return Err(ScriptError::Invalid(
-                "repeat requires a repeat action".into(),
-            ));
-        }
-        Ok(Self(BlockKindNode::Repeat { repeat, body }))
-    }
-
-    pub fn action_call(&self) -> Option<&ActionCall> {
-        match &self.0 {
-            BlockKindNode::Action(call) => Some(call),
-            BlockKindNode::If { .. } | BlockKindNode::Repeat { .. } => None,
-        }
-    }
-
-    pub fn condition(&self) -> Option<ConditionParts<'_>> {
-        match &self.0 {
-            BlockKindNode::If {
-                condition,
-                then_body,
-                else_body,
-            } => Some((condition, then_body, else_body.as_deref())),
-            _ => None,
-        }
-    }
-
-    pub fn repeat_parts(&self) -> Option<(&ActionCall, &[Block])> {
-        match &self.0 {
-            BlockKindNode::Repeat { repeat, body } => Some((repeat, body)),
-            _ => None,
-        }
-    }
-}
-
-pub(crate) fn compile(header: Header, chunks: Vec<Vec<Value>>) -> Result<String, String> {
-    let wire_header = match header.to_value() {
-        Ok(v) => v,
-        Err(_) => return Err("Could not compile header".to_string()),
-    };
-    let mut value = vec![wire_header];
-    for mut chunk in chunks {
-        value.append(&mut chunk);
-    }
-    let json = match serde_json::to_vec(&value) {
-        Ok(v) => v,
-        Err(e) => return Err(format!("{}\nat conversion of value to json", e)),
-    };
-    let mut encoder = flate2::GzBuilder::new()
-        .mtime(0)
-        .operating_system(255)
-        .write(Vec::new(), flate2::Compression::default());
-    match std::io::Write::write_all(&mut encoder, &json) {
-        Ok(_) => {}
-        Err(e) => return Err(format!("{}\nat gzip encoder writing", e)),
-    };
-    use base64::Engine;
-    Ok(
-        base64::engine::general_purpose::STANDARD.encode(match encoder.finish() {
-            Ok(v) => v,
-            Err(e) => return Err(format!("{}\nat base64 encoding", e)),
-        }),
-    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1162,80 +1015,10 @@ fn dynamic_header(
     }))
 }
 
-fn encode_blocks(blocks: &[Block], output: &mut Vec<Value>) {
-    for block in blocks {
-        match &block.0 {
-            BlockKindNode::Action(call) => output.push(call.to_value()),
-            BlockKindNode::If {
-                condition,
-                then_body,
-                else_body,
-            } => {
-                output.push(condition.to_value());
-                output.push(bracket("open", "norm"));
-                encode_blocks(then_body, output);
-                output.push(bracket("close", "norm"));
-                if let Some(else_body) = else_body {
-                    output.push(json!({"id": "block", "block": "else"}));
-                    output.push(bracket("open", "norm"));
-                    encode_blocks(else_body, output);
-                    output.push(bracket("close", "norm"));
-                }
-            }
-            BlockKindNode::Repeat { repeat, body } => {
-                output.push(repeat.to_value());
-                output.push(bracket("open", "repeat"));
-                encode_blocks(body, output);
-                output.push(bracket("close", "repeat"));
-            }
-        }
+fn encode_actions(actions: &[ActionCall], output: &mut Vec<Value>) {
+    for action in actions {
+        output.push(action.to_value());
     }
-}
-
-fn count_blocks(blocks: &[Block]) -> usize {
-    blocks
-        .iter()
-        .map(|block| match &block.0 {
-            BlockKindNode::Action(_) => 1,
-            BlockKindNode::If {
-                then_body,
-                else_body,
-                ..
-            } => {
-                3 + count_blocks(then_body)
-                    + else_body
-                        .as_ref()
-                        .map(|body| 3 + count_blocks(body))
-                        .unwrap_or(0)
-            }
-            BlockKindNode::Repeat { body, .. } => 3 + count_blocks(body),
-        })
-        .sum()
-}
-
-fn bracket(direct: &str, kind: &str) -> Value {
-    json!({"id": "bracket", "direct": direct, "type": kind})
-}
-
-fn is_condition(kind: BlockKind) -> bool {
-    matches!(
-        kind,
-        BlockKind::IfPlayer | BlockKind::IfEntity | BlockKind::IfVar | BlockKind::IfGame
-    )
-}
-
-fn is_structural(kind: BlockKind) -> bool {
-    is_condition(kind)
-        || matches!(
-            kind,
-            BlockKind::Repeat
-                | BlockKind::Event
-                | BlockKind::EntityEvent
-                | BlockKind::GameEvent
-                | BlockKind::Func
-                | BlockKind::Process
-                | BlockKind::Else
-        )
 }
 
 fn catalog_item_id(id: &str) -> &str {

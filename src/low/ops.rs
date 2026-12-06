@@ -431,7 +431,7 @@ impl Op {
             .map(|(k, v, _)| (k, v))
             .collect();
         chunk.push(
-            Block::action(SetVar::Equal {
+            ActionCall::from_action(SetVar::Equal {
                 params: (Item::Variable { name, scope }, state.try_into()?),
                 tags: (),
             })
@@ -561,7 +561,7 @@ impl Op {
                 let b_out = b.compile_helper(&mut n_algebra, internals, chunk)?;
                 let out_name = internals.op_var();
                 chunk.push(
-                    Block::action(SetVar::Div {
+                    ActionCall::from_action(SetVar::Div {
                         params: (
                             Item::Variable {
                                 name: out_name.clone(),

@@ -3,7 +3,11 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use super::internals::GlobalInternals;
+use crossbeam_queue::SegQueue;
+
+use crate::{low::raw::Header, medium::flow_graph::FlowGraph};
+
+use super::internals::{GlobalInternals, PlotSize};
 
 /// A compilation session and the handle used to queue work and collect output.
 ///
@@ -23,12 +27,12 @@ impl CompilerHandle {
     /// CPU affinity is set for each worker when possible. Returning an empty
     /// core list or failing to query the system core IDs is treated as an
     /// unrecoverable setup error.
-    pub fn new() -> Self {
+    pub fn new(plot_size: PlotSize) -> Self {
         let core_ids = match core_affinity::get_core_ids() {
             Some(t) if t.len() > 0 => t,
             _ => panic!("Could not retrieve core IDs"),
         };
-        let internals = Arc::new(GlobalInternals::new(core_ids.len()));
+        let internals = Arc::new(GlobalInternals::new(core_ids.len(), plot_size));
         let mut thread_handles = Vec::with_capacity(core_ids.len());
         for core_id in core_ids {
             let t_internals = internals.clone();
@@ -64,7 +68,7 @@ impl CompilerHandle {
     ///
     /// This consumes the handle and must be called only after all work has
     /// been submitted.
-    pub fn complete(self) -> Result<Vec<String>, ()> {
+    pub fn complete(self) -> Result<StitcherHandle, ()> {
         self.internals.mark_to_finish();
         self.internals.wait();
         for handle in self.thread_handles {
@@ -79,4 +83,71 @@ impl CompilerHandle {
             }
         }
     }
+}
+
+pub struct StitcherHandle {
+    internals: Arc<StitcherInternals>,
+    thread_handles: Vec<JoinHandle<()>>,
+}
+
+impl StitcherHandle {
+    pub(super) fn new(queue: SegQueue<(Header, usize)>, flow_graph: FlowGraph) -> Self {
+        let core_ids = match core_affinity::get_core_ids() {
+            Some(t) if t.len() > 0 => t,
+            _ => panic!("Could not retrieve core IDs"),
+        };
+        let internals = Arc::new(StitcherInternals {
+            queue,
+            flow_graph,
+            output: SegQueue::new(),
+        });
+        let mut thread_handles = Vec::with_capacity(core_ids.len());
+        for core_id in core_ids {
+            let t_internals = internals.clone();
+            let handle = thread::spawn(move || {
+                let _ = core_affinity::set_for_current(core_id);
+                loop {
+                    match t_internals.queue.pop() {
+                        Some((header, node_id)) => t_internals
+                            .output
+                            .push(t_internals.flow_graph.stitch(header, node_id)),
+                        None => break,
+                    }
+                }
+            });
+            thread_handles.push(handle);
+        }
+
+        Self {
+            thread_handles,
+            internals,
+        }
+    }
+
+    pub fn complete(self) -> Result<Vec<String>, Vec<String>> {
+        for handle in self.thread_handles {
+            handle.join().unwrap();
+        }
+        match Arc::try_unwrap(self.internals) {
+            Ok(internals) => {
+                let out: Vec<Result<String, String>> = internals.output.into_iter().collect();
+                if out.clone().into_iter().any(|r| r.is_err()) {
+                    Err(out
+                        .into_iter()
+                        .filter(|r| r.is_err())
+                        .map(|r| r.unwrap_err())
+                        .collect())
+                } else {
+                    Ok(out.into_iter().map(|r| r.unwrap()).collect())
+                }
+            }
+            Err(_) => Err(Vec::new()),
+        }
+    }
+}
+
+struct StitcherInternals {
+    queue: SegQueue<(Header, usize)>,
+    flow_graph: FlowGraph,
+    output: SegQueue<Result<String, String>>,
 }
